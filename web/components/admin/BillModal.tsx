@@ -4,33 +4,25 @@ import { useRef } from 'react'
 import { formatIST } from '@/lib/datetime'
 import { Order } from '@/types/models'
 
-interface Props {
+interface SingleProps {
   order: Order
   onClose: () => void
 }
 
-function buildBillHtml(order: Order): string {
-  const dateStr = formatIST(order.created_at, 'DD MMM YYYY, hh:mm A')
-  const rows = order.items
-    .map(
-      (i) =>
-        `<tr>
-          <td style="padding:4px 8px;border-bottom:1px solid #e8dfd2">${i.name}</td>
-          <td style="padding:4px 8px;border-bottom:1px solid #e8dfd2;text-align:center">${i.quantity}</td>
-          <td style="padding:4px 8px;border-bottom:1px solid #e8dfd2;text-align:right">₹${i.price}</td>
-          <td style="padding:4px 8px;border-bottom:1px solid #e8dfd2;text-align:right">₹${i.subtotal ?? i.price * i.quantity}</td>
-        </tr>`,
-    )
-    .join('')
+interface MultiProps {
+  orders: Order[]
+  customer: { name: string; mobile: string }
+  onClose: () => void
+}
 
-  const paid = order.payment_status === 'paid'
+type Props = SingleProps | MultiProps
 
-  return `<!DOCTYPE html>
+const HTML_SHELL = (title: string, body: string) => `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Bill – ${order.order_number}</title>
+<title>${title}</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:system-ui,sans-serif;background:#F5EFE7;display:flex;justify-content:center;padding:32px 16px}
@@ -51,26 +43,36 @@ function buildBillHtml(order: Order): string {
   .status-paid{background:#d1fae5;color:#065f46}
   .status-unpaid{background:#fef3c7;color:#92400e}
   .footer{font-size:11px;color:#9b8d80;text-align:center;margin-top:24px}
+  .order-block{margin-bottom:12px}
+  .order-date{font-size:11px;color:#9b8d80;margin-bottom:4px}
   @media print{body{background:#fff;padding:0}
     .bill{box-shadow:none;border-radius:0;max-width:100%}}
 </style>
 </head>
-<body>
-<div class="bill">
-  <div class="header">
-    <div class="logo">Repeat Calories</div>
-    <div class="tagline">Rep. Eat. Repeat.</div>
-  </div>
+<body><div class="bill">${body}</div></body>
+</html>`
+
+function buildBillHtml(order: Order): string {
+  const dateStr = formatIST(order.created_at, 'DD MMM YYYY, hh:mm A')
+  const rows = order.items
+    .map(
+      (i) =>
+        `<tr>
+          <td style="padding:4px 8px;border-bottom:1px solid #e8dfd2">${i.name}</td>
+          <td style="padding:4px 8px;border-bottom:1px solid #e8dfd2;text-align:center">${i.quantity}</td>
+          <td style="padding:4px 8px;border-bottom:1px solid #e8dfd2;text-align:right">₹${i.price}</td>
+          <td style="padding:4px 8px;border-bottom:1px solid #e8dfd2;text-align:right">₹${i.subtotal ?? i.price * i.quantity}</td>
+        </tr>`,
+    )
+    .join('')
+  const paid = order.payment_status === 'paid'
+
+  const body = `
+  <div class="header"><div class="logo">Repeat Calories</div><div class="tagline">Rep. Eat. Repeat.</div></div>
   <hr class="divider"/>
   <div style="display:flex;justify-content:space-between;gap:16px;margin-bottom:12px">
-    <div>
-      <div class="label">Order</div>
-      <div class="value">${order.order_number}</div>
-    </div>
-    <div style="text-align:right">
-      <div class="label">Date</div>
-      <div class="value">${dateStr}</div>
-    </div>
+    <div><div class="label">Order</div><div class="value">${order.order_number}</div></div>
+    <div style="text-align:right"><div class="label">Date</div><div class="value">${dateStr}</div></div>
   </div>
   <div style="margin-bottom:12px">
     <div class="label">Bill To</div>
@@ -79,61 +81,115 @@ function buildBillHtml(order: Order): string {
     ${order.delivery_address.full_address ? `<div style="font-size:12px;color:#9b8d80;margin-top:2px">${order.delivery_address.full_address}${order.delivery_address.area ? ', ' + order.delivery_address.area : ''}${order.delivery_address.city ? ', ' + order.delivery_address.city : ''}</div>` : ''}
   </div>
   <hr class="divider"/>
-  <table>
-    <thead><tr>
-      <th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th>
-    </tr></thead>
-    <tbody>${rows}</tbody>
-  </table>
+  <table><thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${rows}</tbody></table>
   <hr class="divider"/>
-  <table class="totals">
-    <tbody>
-      <tr><td style="color:#9b8d80">Subtotal</td><td style="text-align:right">₹${order.subtotal}</td></tr>
-      <tr><td style="color:#9b8d80">Delivery</td><td style="text-align:right">₹${order.delivery_charge}</td></tr>
-      <tr class="total-row"><td>Total</td><td style="text-align:right">₹${order.total_amount}</td></tr>
-    </tbody>
-  </table>
+  <table class="totals"><tbody>
+    <tr><td style="color:#9b8d80">Subtotal</td><td style="text-align:right">₹${order.subtotal}</td></tr>
+    <tr><td style="color:#9b8d80">Delivery</td><td style="text-align:right">₹${order.delivery_charge}</td></tr>
+    <tr class="total-row"><td>Total</td><td style="text-align:right">₹${order.total_amount}</td></tr>
+  </tbody></table>
   <hr class="divider"/>
   <div style="display:flex;align-items:center;justify-content:space-between">
-    <div>
-      <div class="label">Payment</div>
-      <div class="value" style="text-transform:capitalize">${order.payment_method}</div>
-    </div>
+    <div><div class="label">Payment</div><div class="value" style="text-transform:capitalize">${order.payment_method}</div></div>
     <span class="status ${paid ? 'status-paid' : 'status-unpaid'}">${paid ? 'Paid' : 'Unpaid'}</span>
   </div>
   ${order.notes ? `<hr class="divider"/><div class="label">Notes</div><div style="font-size:12px;color:#2a2219;margin-top:2px">${order.notes}</div>` : ''}
-  <div class="footer" style="margin-top:16px">Thank you for ordering! 🧡</div>
-</div>
-</body>
-</html>`
+  <div class="footer" style="margin-top:16px">Thank you for ordering! 🧡</div>`
+
+  return HTML_SHELL(`Bill – ${order.order_number}`, body)
 }
 
-export default function BillModal({ order, onClose }: Props) {
+function buildConsolidatedBillHtml(orders: Order[], customer: { name: string; mobile: string }): string {
+  const sorted = [...orders].sort((a, b) => (a.created_at < b.created_at ? -1 : 1))
+  const grandTotal = sorted.reduce((s, o) => s + o.total_amount, 0)
+
+  const orderBlocks = sorted
+    .map((o) => {
+      const rows = o.items
+        .map(
+          (i) =>
+            `<tr>
+              <td style="padding:4px 8px;border-bottom:1px solid #e8dfd2">${i.name}</td>
+              <td style="padding:4px 8px;border-bottom:1px solid #e8dfd2;text-align:center">${i.quantity}</td>
+              <td style="padding:4px 8px;border-bottom:1px solid #e8dfd2;text-align:right">₹${i.price}</td>
+              <td style="padding:4px 8px;border-bottom:1px solid #e8dfd2;text-align:right">₹${i.subtotal ?? i.price * i.quantity}</td>
+            </tr>`,
+        )
+        .join('')
+      return `
+      <div class="order-block">
+        <div class="order-date">${formatIST(o.created_at, 'DD MMM YYYY')} · ${o.order_number}${o.meal_type ? ' · ' + o.meal_type : ''}</div>
+        <table><thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${rows}</tbody></table>
+        <div style="text-align:right;font-size:12px;padding:4px 8px;color:#9b8d80">Subtotal ₹${o.subtotal} + Delivery ₹${o.delivery_charge} = <b style="color:#2a2219">₹${o.total_amount}</b></div>
+      </div>`
+    })
+    .join('<hr class="divider"/>')
+
+  const body = `
+  <div class="header"><div class="logo">Repeat Calories</div><div class="tagline">Rep. Eat. Repeat.</div></div>
+  <hr class="divider"/>
+  <div style="display:flex;justify-content:space-between;gap:16px;margin-bottom:12px">
+    <div>
+      <div class="label">Bill To</div>
+      <div class="value">${customer.name}</div>
+      <div style="font-size:12px;color:#9b8d80">${customer.mobile}</div>
+    </div>
+    <div style="text-align:right">
+      <div class="label">Orders</div>
+      <div class="value">${sorted.length}</div>
+    </div>
+  </div>
+  <hr class="divider"/>
+  ${orderBlocks}
+  <hr class="divider"/>
+  <table class="totals"><tbody>
+    <tr class="total-row"><td>Total Outstanding</td><td style="text-align:right">₹${grandTotal.toLocaleString('en-IN')}</td></tr>
+  </tbody></table>
+  <hr class="divider"/>
+  <div style="display:flex;align-items:center;justify-content:space-between">
+    <div class="label">Payment Status</div>
+    <span class="status status-unpaid">Unpaid</span>
+  </div>
+  <div class="footer" style="margin-top:16px">Thank you for ordering! 🧡</div>`
+
+  return HTML_SHELL(`Bill – ${customer.name}`, body)
+}
+
+export default function BillModal(props: Props) {
+  const { onClose } = props
+  const isMulti = 'orders' in props
   const billRef = useRef<HTMLDivElement>(null)
 
+  const customer = isMulti ? props.customer : { name: props.order.user_snapshot.name, mobile: props.order.user_snapshot.mobile }
+  const ordersArr = isMulti ? props.orders : [props.order]
+  const grandTotal = ordersArr.reduce((s, o) => s + o.total_amount, 0)
+  const sortedOrders = [...ordersArr].sort((a, b) => (a.created_at < b.created_at ? -1 : 1))
+
+  function getHtml() {
+    return isMulti
+      ? buildConsolidatedBillHtml(props.orders, props.customer)
+      : buildBillHtml(props.order)
+  }
+
   function handlePrint() {
-    const html = buildBillHtml(order)
     const win = window.open('', '_blank', 'width=600,height=800')
     if (!win) return
-    win.document.write(html)
+    win.document.write(getHtml())
     win.document.close()
     win.focus()
     setTimeout(() => win.print(), 400)
   }
 
   function handleDownload() {
-    const html = buildBillHtml(order)
-    const blob = new Blob([html], { type: 'text/html' })
+    const filename = isMulti ? `Bill-${props.customer.name}.html` : `Bill-${props.order.order_number}.html`
+    const blob = new Blob([getHtml()], { type: 'text/html' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `Bill-${order.order_number}.html`
+    a.download = filename
     a.click()
     URL.revokeObjectURL(url)
   }
-
-  const dateStr = formatIST(order.created_at, 'DD MMM YYYY, hh:mm A')
-  const paid = order.payment_status === 'paid'
 
   return (
     <div
@@ -157,95 +213,93 @@ export default function BillModal({ order, onClose }: Props) {
 
           <hr className="border-dashed border-cream-deep my-3" />
 
-          {/* Order meta */}
+          {/* Bill to + order count */}
           <div className="flex justify-between text-xs mb-3">
             <div>
-              <p className="text-ink-soft uppercase tracking-wide text-[10px]">Order</p>
-              <p className="font-semibold text-ink">{order.order_number}</p>
+              <p className="text-ink-soft uppercase tracking-wide text-[10px] mb-0.5">Bill To</p>
+              <p className="font-semibold text-ink">{customer.name}</p>
+              <p className="text-ink-soft">{customer.mobile}</p>
             </div>
             <div className="text-right">
-              <p className="text-ink-soft uppercase tracking-wide text-[10px]">Date</p>
-              <p className="font-semibold text-ink">{dateStr}</p>
+              <p className="text-ink-soft uppercase tracking-wide text-[10px] mb-0.5">Orders</p>
+              <p className="font-semibold text-ink">{ordersArr.length}</p>
             </div>
-          </div>
-
-          {/* Bill to */}
-          <div className="mb-3">
-            <p className="text-ink-soft uppercase tracking-wide text-[10px] mb-0.5">Bill To</p>
-            <p className="text-sm font-semibold text-ink">{order.user_snapshot.name}</p>
-            <p className="text-xs text-ink-soft">{order.user_snapshot.mobile}</p>
-            {order.delivery_address.full_address && (
-              <p className="text-xs text-ink-soft mt-0.5">
-                {order.delivery_address.full_address}
-                {order.delivery_address.area && `, ${order.delivery_address.area}`}
-                {order.delivery_address.city && `, ${order.delivery_address.city}`}
-              </p>
-            )}
           </div>
 
           <hr className="border-dashed border-cream-deep my-3" />
 
-          {/* Items table */}
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="bg-cream-deep/50">
-                <th className="text-left py-1.5 px-2 text-ink-soft font-semibold uppercase text-[10px] tracking-wide rounded-l">Item</th>
-                <th className="py-1.5 px-2 text-ink-soft font-semibold uppercase text-[10px] tracking-wide text-center">Qty</th>
-                <th className="py-1.5 px-2 text-ink-soft font-semibold uppercase text-[10px] tracking-wide text-right">Rate</th>
-                <th className="py-1.5 px-2 text-ink-soft font-semibold uppercase text-[10px] tracking-wide text-right rounded-r">Amt</th>
-              </tr>
-            </thead>
-            <tbody>
-              {order.items.map((item, idx) => (
-                <tr key={item.menu_item_id || idx} className="border-b border-cream-deep/50">
-                  <td className="py-1.5 px-2 text-ink">{item.name}</td>
-                  <td className="py-1.5 px-2 text-ink text-center">{item.quantity}</td>
-                  <td className="py-1.5 px-2 text-ink text-right">₹{item.price}</td>
-                  <td className="py-1.5 px-2 text-ink text-right font-medium">₹{item.subtotal ?? item.price * item.quantity}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {/* Per-order blocks */}
+          {sortedOrders.map((order, oi) => (
+            <div key={order.id} className={oi > 0 ? 'mt-3 pt-3 border-t border-dashed border-cream-deep' : ''}>
+              {isMulti && (
+                <p className="text-[10px] text-ink-soft mb-1">
+                  {formatIST(order.created_at, 'DD MMM YYYY')} · {order.order_number}
+                  {order.meal_type ? ` · ${order.meal_type}` : ''}
+                </p>
+              )}
+              {!isMulti && (
+                <div className="flex justify-between text-xs mb-2">
+                  <div>
+                    <p className="text-ink-soft uppercase tracking-wide text-[10px]">Order</p>
+                    <p className="font-semibold text-ink">{order.order_number}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-ink-soft uppercase tracking-wide text-[10px]">Date</p>
+                    <p className="font-semibold text-ink">{formatIST(order.created_at, 'DD MMM YYYY, hh:mm A')}</p>
+                  </div>
+                </div>
+              )}
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="bg-cream-deep/50">
+                    <th className="text-left py-1.5 px-2 text-ink-soft font-semibold uppercase text-[10px] tracking-wide rounded-l">Item</th>
+                    <th className="py-1.5 px-2 text-ink-soft font-semibold uppercase text-[10px] tracking-wide text-center">Qty</th>
+                    <th className="py-1.5 px-2 text-ink-soft font-semibold uppercase text-[10px] tracking-wide text-right">Rate</th>
+                    <th className="py-1.5 px-2 text-ink-soft font-semibold uppercase text-[10px] tracking-wide text-right rounded-r">Amt</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {order.items.map((item, idx) => (
+                    <tr key={item.menu_item_id || idx} className="border-b border-cream-deep/50">
+                      <td className="py-1.5 px-2 text-ink">{item.name}</td>
+                      <td className="py-1.5 px-2 text-ink text-center">{item.quantity}</td>
+                      <td className="py-1.5 px-2 text-ink text-right">₹{item.price}</td>
+                      <td className="py-1.5 px-2 text-ink text-right font-medium">₹{item.subtotal ?? item.price * item.quantity}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {isMulti && (
+                <p className="text-right text-[10px] text-ink-soft px-2 pt-1">
+                  Subtotal ₹{order.subtotal} + Delivery ₹{order.delivery_charge} = <span className="font-semibold text-ink">₹{order.total_amount}</span>
+                </p>
+              )}
+              {!isMulti && (
+                <div className="space-y-1 text-xs mt-2">
+                  <div className="flex justify-between text-ink-soft"><span>Subtotal</span><span>₹{order.subtotal}</span></div>
+                  <div className="flex justify-between text-ink-soft"><span>Delivery</span><span>₹{order.delivery_charge}</span></div>
+                </div>
+              )}
+            </div>
+          ))}
 
           <hr className="border-dashed border-cream-deep my-3" />
 
-          {/* Totals */}
-          <div className="space-y-1 text-xs">
-            <div className="flex justify-between text-ink-soft">
-              <span>Subtotal</span><span>₹{order.subtotal}</span>
-            </div>
-            <div className="flex justify-between text-ink-soft">
-              <span>Delivery</span><span>₹{order.delivery_charge}</span>
-            </div>
-            <div className="flex justify-between font-bold text-sm text-ink border-t border-cream-deep pt-1 mt-1">
-              <span>Total</span><span>₹{order.total_amount}</span>
-            </div>
+          {/* Grand total */}
+          <div className="flex justify-between font-bold text-sm text-ink">
+            <span>{isMulti ? 'Total Outstanding' : 'Total'}</span>
+            <span>₹{grandTotal.toLocaleString('en-IN')}</span>
           </div>
 
           <hr className="border-dashed border-cream-deep my-3" />
 
           {/* Payment status */}
           <div className="flex items-center justify-between">
-            <div>
-              <p className="text-ink-soft uppercase tracking-wide text-[10px]">Payment</p>
-              <p className="text-xs font-semibold text-ink capitalize">{order.payment_method}</p>
-            </div>
-            <span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wide ${
-              paid ? 'bg-green-soft text-green-dark' : 'bg-gold/15 text-gold'
-            }`}>
-              {paid ? 'Paid' : 'Unpaid'}
+            <p className="text-ink-soft uppercase tracking-wide text-[10px]">Payment Status</p>
+            <span className="rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wide bg-gold/15 text-gold">
+              Unpaid
             </span>
           </div>
-
-          {order.notes && (
-            <>
-              <hr className="border-dashed border-cream-deep my-3" />
-              <div>
-                <p className="text-ink-soft uppercase tracking-wide text-[10px] mb-0.5">Notes</p>
-                <p className="text-xs text-ink">{order.notes}</p>
-              </div>
-            </>
-          )}
 
           <p className="text-center text-[10px] text-ink-soft mt-4">Thank you for ordering!</p>
         </div>

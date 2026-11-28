@@ -9,6 +9,7 @@ import Modal from '@/components/ui/Modal'
 import { IconChevronRight } from '@/components/ui/icons'
 import { formatIST } from '@/lib/datetime'
 import { Order } from '@/types/models'
+import BillModal from '@/components/admin/BillModal'
 
 const money = (n: number) => `₹${n.toLocaleString('en-IN')}`
 
@@ -28,6 +29,7 @@ export default function OutstandingPanel({ total, onMutate }: { total: number; o
   const [loading, setLoading] = useState(false)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [viewing, setViewing] = useState<Group | null>(null)
+  const [billGroup, setBillGroup] = useState<Group | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -118,6 +120,14 @@ export default function OutstandingPanel({ total, onMutate }: { total: number; o
         </div>
       )}
 
+      {billGroup && (
+        <BillModal
+          orders={billGroup.orders}
+          customer={{ name: billGroup.name, mobile: billGroup.mobile }}
+          onClose={() => setBillGroup(null)}
+        />
+      )}
+
       <Modal open={!!viewing} onClose={() => setViewing(null)} title={viewing ? `${viewing.name} — unpaid meals` : undefined}>
         {viewing && (
           <>
@@ -140,9 +150,18 @@ export default function OutstandingPanel({ total, onMutate }: { total: number; o
               <span className="text-sm text-ink-soft">
                 Total <b className="stat-figure text-ink">{money(viewing.total)}</b>
               </span>
-              <Button size="sm" loading={busyKey === viewing.key} onClick={() => markPaid(viewing)}>
-                Mark all paid
-              </Button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBillGroup(viewing)}
+                  className="rounded-full border border-orange/40 px-3 py-1.5 text-xs font-semibold text-orange hover:bg-orange/10 transition-colors"
+                >
+                  Print Bill
+                </button>
+                <Button size="sm" loading={busyKey === viewing.key} onClick={() => markPaid(viewing)}>
+                  Mark all paid
+                </Button>
+              </div>
             </div>
           </>
         )}
