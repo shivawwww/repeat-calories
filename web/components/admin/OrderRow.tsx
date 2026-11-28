@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { useToast } from '@/components/ui/Toast'
 import { formatIST } from '@/lib/datetime'
 import { Order } from '@/types/models'
+import BillModal from '@/components/admin/BillModal'
 
 function elapsed(createdAt: string): string {
   const diffMs = Date.now() - new Date(createdAt).getTime()
@@ -20,6 +21,7 @@ export default function OrderRow({ order }: { order: Order }) {
   const { show } = useToast()
   const [paid, setPaid] = useState(order.payment_status === 'paid')
   const [payBusy, setPayBusy] = useState(false)
+  const [showBill, setShowBill] = useState(false)
   const isManual = order.source === 'manual'
 
   async function togglePaid() {
@@ -75,7 +77,7 @@ export default function OrderRow({ order }: { order: Order }) {
         </p>
       )}
 
-      <div className="mt-4 flex items-center gap-2">
+      <div className="mt-4 flex items-center gap-2 flex-wrap">
         <span className="stat-figure font-display text-lg font-bold text-ink">₹{order.total_amount}</span>
         {isManual ? (
           <button
@@ -91,7 +93,16 @@ export default function OrderRow({ order }: { order: Order }) {
         ) : (
           <Badge tone={paid ? 'green' : 'gold'}>{paid ? 'paid' : order.payment_status}</Badge>
         )}
+        <button
+          type="button"
+          onClick={() => setShowBill(true)}
+          className="ml-auto rounded-full border border-orange/40 px-3 py-1 text-xs font-semibold text-orange hover:bg-orange/10 transition-colors"
+        >
+          Bill
+        </button>
       </div>
+
+      {showBill && <BillModal order={{ ...order, payment_status: paid ? 'paid' : order.payment_status }} onClose={() => setShowBill(false)} />}
     </div>
   )
 }
