@@ -172,12 +172,19 @@ export default function BillModal(props: Props) {
   }
 
   function handlePrint() {
-    const win = window.open('', '_blank', 'width=600,height=800')
-    if (!win) return
-    win.document.write(getHtml())
-    win.document.close()
-    win.focus()
-    setTimeout(() => win.print(), 400)
+    const iframe = document.createElement('iframe')
+    iframe.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;border:none'
+    document.body.appendChild(iframe)
+    const doc = iframe.contentDocument ?? iframe.contentWindow?.document
+    if (!doc) return
+    doc.open()
+    doc.write(getHtml())
+    doc.close()
+    iframe.contentWindow?.focus()
+    setTimeout(() => {
+      iframe.contentWindow?.print()
+      setTimeout(() => document.body.removeChild(iframe), 1000)
+    }, 400)
   }
 
   function handleDownload() {
