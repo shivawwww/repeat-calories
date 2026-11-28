@@ -187,15 +187,40 @@ export default function BillModal(props: Props) {
     }, 400)
   }
 
-  function handleDownload() {
-    const filename = isMulti ? `Bill-${props.customer.name}.html` : `Bill-${props.order.order_number}.html`
-    const blob = new Blob([getHtml()], { type: 'text/html' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = filename
-    a.click()
-    URL.revokeObjectURL(url)
+  async function handleDownload() {
+    const filename = isMulti ? `Bill-${props.customer.name}.pdf` : `Bill-${props.order.order_number}.pdf`
+
+    const { default: html2canvas } = await import('html2canvas')
+    const { jsPDF } = await import('jspdf')
+
+    // Render the bill in a hidden iframe so all styles apply correctly
+    const iframe = document.createElement('iframe')
+    iframe.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:512px;height:1px;border:none;visibility:hidden'
+    document.body.appendChild(iframe)
+
+    await new Promise<void>((resolve) => {
+      iframe.onload = () => resolve()
+      const doc = iframe.contentDocument ?? iframe.contentWindow?.document
+      if (doc) { doc.open(); doc.write(getHtml()); doc.close() }
+      else resolve()
+    })
+
+    try {
+      const billEl = iframe.contentDocument?.querySelector('.bill') as HTMLElement | null
+      if (!billEl) return
+      iframe.style.height = billEl.scrollHeight + 'px'
+      await new Promise((r) => setTimeout(r, 100))
+
+      const canvas = await html2canvas(billEl, { scale: 2, useCORS: true, backgroundColor: '#ffffff' })
+      const imgData = canvas.toDataURL('image/png')
+      const pxW = 480
+      const pxH = (canvas.height * pxW) / canvas.width
+      const pdf = new jsPDF({ unit: 'px', format: [pxW, pxH] })
+      pdf.addImage(imgData, 'PNG', 0, 0, pxW, pxH)
+      pdf.save(filename)
+    } finally {
+      document.body.removeChild(iframe)
+    }
   }
 
   return (
