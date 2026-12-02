@@ -32,6 +32,8 @@ export default function OutstandingPanel({ total, onMutate }: { total: number; o
   const [billGroup, setBillGroup] = useState<Group | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [bulkBusy, setBulkBusy] = useState(false)
+  const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set())
+  const [orderBusy, setOrderBusy] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -113,6 +115,30 @@ export default function OutstandingPanel({ total, onMutate }: { total: number; o
     ? [...viewing.orders].sort((a, b) => (a.created_at < b.created_at ? -1 : 1))
     : []
 
+  function toggleOrderSelect(id: string) {
+    setSelectedOrders((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
+  }
+
+  async function markSelectedOrdersPaid() {
+    if (!viewing || selectedOrders.size === 0) return
+    setOrderBusy(true)
+    try {
+      for (const id of selectedOrders) {
+        await api.patch(`/api/admin/orders/${id}/payment`, { paid: true })
+      }
+      const paidTotal = viewingOrders.filter((o) => selectedOrders.has(o.id)).reduce((s, o) => s + o.total_amount, 0)
+      show(`${selectedOrders.size} order${selectedOrders.size > 1 ? 's' : ''} marked paid (${money(paidTotal)})`, 'success')
+      setSelectedOrders(new Set())
+      setViewing(null)
+      load()
+      onMutate?.()
+    } catch {
+      show('Could not update', 'error')
+    } finally {
+      setOrderBusy(false)
+    }
+  }
+
   return (
     <section className="rounded-3xl border border-cream-deep bg-cream-soft p-6">
       <button type="button" onClick={toggle} className="flex w-full items-center justify-between gap-3">
@@ -180,13 +206,19 @@ export default function OutstandingPanel({ total, onMutate }: { total: number; o
         />
       )}
 
-      <Modal open={!!viewing} onClose={() => setViewing(null)} title={viewing ? `${viewing.name} — unpaid meals` : undefined}>
+      <Modal open={!!viewing} onClose={() => { setViewing(null); setSelectedOrders(new Set()) }} title={viewing ? `${viewing.name} — unpaid meals` : undefined}>
         {viewing && (
           <>
             <div className="flex flex-col divide-y divide-cream-deep">
               {viewingOrders.map((o) => (
-                <div key={o.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                  <div className="min-w-0">
+                <div key={o.id} className="flex items-center gap-3 py-2.5 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={selectedOrders.has(o.id)}
+                    onChange={() => toggleOrderSelect(o.id)}
+                    className="h-4 w-4 shrink-0 accent-green"
+                  />
+                  <div className="min-w-0 flex-1">
                     <p className="font-medium capitalize text-ink">
                       {formatIST(o.created_at, 'DD MMM YYYY')} · {o.meal_type ?? '—'}
                       {o.meal_variant === 'custom' ? ' · custom' : ''}
@@ -210,9 +242,15 @@ export default function OutstandingPanel({ total, onMutate }: { total: number; o
                 >
                   Print Bill
                 </button>
-                <Button size="sm" loading={busyKey === viewing.key} onClick={() => markPaid(viewing)}>
-                  Mark all paid
-                </Button>
+                {selectedOrders.size > 0 ? (
+                  <Button size="sm" loading={orderBusy} onClick={markSelectedOrdersPaid}>
+                    Mark {selectedOrders.size} paid
+                  </Button>
+                ) : (
+                  <Button size="sm" loading={busyKey === viewing.key} onClick={() => markPaid(viewing)}>
+                    Mark all paid
+                  </Button>
+                )}
               </div>
             </div>
           </>
