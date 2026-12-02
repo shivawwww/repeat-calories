@@ -9,6 +9,7 @@ import StatCard from '@/components/admin/StatCard'
 import DailyOrdersPanel from '@/components/admin/DailyOrdersPanel'
 import ExpensesPanel from '@/components/admin/ExpensesPanel'
 import OutstandingPanel from '@/components/admin/OutstandingPanel'
+import ExpensesReportPanel from '@/components/admin/ExpensesReportPanel'
 import Skeleton from '@/components/ui/Skeleton'
 import { formatIST } from '@/lib/datetime'
 import { Order } from '@/types/models'
@@ -89,6 +90,10 @@ export default function AdminDashboardPage() {
       <div className="mt-8 grid gap-6 xl:grid-cols-2">
         <DailyOrdersPanel onMutate={loadSummary} />
         <ExpensesPanel onMutate={loadSummary} />
+      </div>
+
+      <div className="mt-8">
+        <ExpensesReportPanel />
       </div>
 
       <div className="mt-8 rounded-3xl border border-cream-deep bg-cream-soft p-6">

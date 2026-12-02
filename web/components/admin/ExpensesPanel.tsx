@@ -6,7 +6,7 @@ import { useToast } from '@/components/ui/Toast'
 import Skeleton from '@/components/ui/Skeleton'
 import Button from '@/components/ui/Button'
 import { Input, Select } from '@/components/ui/Input'
-import { IconTrash } from '@/components/ui/icons'
+import { IconTrash, IconEdit, IconCheck, IconX } from '@/components/ui/icons'
 import { formatIST } from '@/lib/datetime'
 import { Expense, ExpenseCategory } from '@/types/models'
 
@@ -24,6 +24,9 @@ export default function ExpensesPanel({ onMutate }: { onMutate?: () => void }) {
   const [amount, setAmount] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editDraft, setEditDraft] = useState<{ category: ExpenseCategory; description: string; amount: string }>({ category: 'groceries', description: '', amount: '' })
+  const [editBusy, setEditBusy] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -64,6 +67,29 @@ export default function ExpensesPanel({ onMutate }: { onMutate?: () => void }) {
     }
   }
 
+  function startEdit(x: Expense) {
+    setEditingId(x.id)
+    setEditDraft({ category: x.category, description: x.description, amount: String(x.amount) })
+  }
+
+  async function saveEdit(id: string) {
+    setEditBusy(true)
+    try {
+      await api.patch(`/api/admin/expenses/${id}`, {
+        category: editDraft.category,
+        description: editDraft.description.trim(),
+        amount: Number(editDraft.amount),
+      })
+      show('Expense updated', 'success')
+      setEditingId(null)
+      refresh()
+    } catch {
+      show('Could not update expense', 'error')
+    } finally {
+      setEditBusy(false)
+    }
+  }
+
   async function remove(id: string) {
     try {
       await api.del(`/api/admin/expenses/${id}`)
@@ -99,18 +125,73 @@ export default function ExpensesPanel({ onMutate }: { onMutate?: () => void }) {
         ) : (
           <table className="w-full min-w-[440px] text-sm">
             <tbody className="divide-y divide-cream-deep">
-              {expenses.map((x) => (
-                <tr key={x.id}>
-                  <td className="py-2.5 pr-3 capitalize text-ink-soft">{x.category}</td>
-                  <td className="py-2.5 pr-3 text-ink">{x.description}</td>
-                  <td className="stat-figure py-2.5 pr-3 text-right text-ink">{money(x.amount)}</td>
-                  <td className="py-2.5 text-right">
-                    <button type="button" onClick={() => remove(x.id)} className="text-ink-soft hover:text-red" aria-label="Delete">
-                      <IconTrash />
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {expenses.map((x) => {
+                const isEditing = editingId === x.id
+                return (
+                  <tr key={x.id}>
+                    <td className="py-2 pr-2">
+                      {isEditing ? (
+                        <select
+                          value={editDraft.category}
+                          onChange={(e) => setEditDraft((d) => ({ ...d, category: e.target.value as ExpenseCategory }))}
+                          className="w-full rounded-lg border border-cream-deep px-1.5 py-1 text-xs text-ink outline-none focus:border-green capitalize"
+                        >
+                          {CATEGORIES.map((c) => <option key={c} value={c} className="capitalize">{c}</option>)}
+                        </select>
+                      ) : (
+                        <span className="capitalize text-ink-soft">{x.category}</span>
+                      )}
+                    </td>
+                    <td className="py-2 pr-2">
+                      {isEditing ? (
+                        <input
+                          value={editDraft.description}
+                          onChange={(e) => setEditDraft((d) => ({ ...d, description: e.target.value }))}
+                          className="w-full rounded-lg border border-cream-deep px-1.5 py-1 text-xs text-ink outline-none focus:border-green"
+                        />
+                      ) : (
+                        <span className="text-ink">{x.description}</span>
+                      )}
+                    </td>
+                    <td className="py-2 pr-2 text-right">
+                      {isEditing ? (
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          value={editDraft.amount}
+                          onChange={(e) => setEditDraft((d) => ({ ...d, amount: e.target.value }))}
+                          className="w-24 rounded-lg border border-cream-deep px-1.5 py-1 text-xs text-ink outline-none focus:border-green text-right"
+                        />
+                      ) : (
+                        <span className="stat-figure text-ink">{money(x.amount)}</span>
+                      )}
+                    </td>
+                    <td className="py-2 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        {isEditing ? (
+                          <>
+                            <button type="button" onClick={() => saveEdit(x.id)} disabled={editBusy} className="text-green hover:text-green/70 disabled:opacity-40" aria-label="Save">
+                              <IconCheck />
+                            </button>
+                            <button type="button" onClick={() => setEditingId(null)} className="text-ink-soft hover:text-ink" aria-label="Cancel">
+                              <IconX />
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button type="button" onClick={() => startEdit(x)} className="text-ink-soft hover:text-green" aria-label="Edit">
+                              <IconEdit />
+                            </button>
+                            <button type="button" onClick={() => remove(x.id)} className="text-ink-soft hover:text-red" aria-label="Delete">
+                              <IconTrash />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         )}

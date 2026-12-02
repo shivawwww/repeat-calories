@@ -5,7 +5,7 @@ import { api, withIds } from '@/lib/api'
 import { useToast } from '@/components/ui/Toast'
 import Skeleton from '@/components/ui/Skeleton'
 import Badge from '@/components/ui/Badge'
-import { IconTrash } from '@/components/ui/icons'
+import { IconTrash, IconEdit, IconCheck, IconX } from '@/components/ui/icons'
 import { formatIST, weekdayKey, WEEKDAY_KEYS, WeekdayKey } from '@/lib/datetime'
 import { DayPrices, Order, PricingSettings } from '@/types/models'
 import ManualOrderForm from '@/components/admin/ManualOrderForm'
@@ -31,6 +31,9 @@ export default function DailyOrdersPanel({ onMutate }: { onMutate?: () => void }
   const [orders, setOrders] = useState<Order[]>([])
   const [loading, setLoading] = useState(true)
   const [pricing, setPricing] = useState<PricingSettings>(EMPTY_PRICING)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editDraft, setEditDraft] = useState<{ meal_type: string; meal_variant: string; qty: string; amount: string }>({ meal_type: 'lunch', meal_variant: 'standard', qty: '1', amount: '' })
+  const [editBusy, setEditBusy] = useState(false)
   const [editingPricing, setEditingPricing] = useState(false)
   const [lunchDraft, setLunchDraft] = useState<DayDraft>(emptyDraft())
   const [dinnerDraft, setDinnerDraft] = useState<DayDraft>(emptyDraft())
@@ -71,6 +74,35 @@ export default function DailyOrdersPanel({ onMutate }: { onMutate?: () => void }
       refresh()
     } catch {
       show('Could not update payment', 'error')
+    }
+  }
+
+  function startEdit(o: Order) {
+    setEditingId(o.id)
+    setEditDraft({
+      meal_type: o.meal_type ?? 'lunch',
+      meal_variant: o.meal_variant ?? 'standard',
+      qty: String(o.items[0]?.quantity ?? 1),
+      amount: String(o.items[0]?.price ?? o.total_amount),
+    })
+  }
+
+  async function saveEdit(o: Order) {
+    setEditBusy(true)
+    try {
+      await api.patch(`/api/admin/orders/${o.id}`, {
+        meal_type: editDraft.meal_type,
+        meal_variant: editDraft.meal_variant,
+        quantity: Number(editDraft.qty),
+        amount: Number(editDraft.amount),
+      })
+      show('Order updated', 'success')
+      setEditingId(null)
+      refresh()
+    } catch {
+      show('Could not update order', 'error')
+    } finally {
+      setEditBusy(false)
     }
   }
 
@@ -238,6 +270,7 @@ export default function DailyOrdersPanel({ onMutate }: { onMutate?: () => void }
             <tbody className="divide-y divide-cream-deep">
               {orders.map((o) => {
                 const manual = o.source === 'manual'
+                const isEditing = editingId === o.id
                 return (
                   <tr key={o.id}>
                     <td className="py-2.5 pr-3">
@@ -247,12 +280,58 @@ export default function DailyOrdersPanel({ onMutate }: { onMutate?: () => void }
                     <td className="py-2.5 pr-3">
                       <Badge tone={manual ? 'orange' : 'neutral'}>{manual ? 'Daily order' : 'Online'}</Badge>
                     </td>
-                    <td className="py-2.5 pr-3 capitalize text-ink-soft">
-                      {o.meal_type ?? '—'}
-                      {o.meal_variant === 'custom' ? ' · custom' : ''}
-                      {(o.items[0]?.quantity ?? 1) > 1 ? ` ×${o.items[0].quantity}` : ''}
+                    <td className="py-2.5 pr-3">
+                      {isEditing ? (
+                        <div className="flex flex-wrap gap-1">
+                          <select
+                            value={editDraft.meal_type}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, meal_type: e.target.value }))}
+                            className="rounded-lg border border-cream-deep px-1.5 py-1 text-xs text-ink outline-none focus:border-green"
+                          >
+                            <option value="lunch">Lunch</option>
+                            <option value="dinner">Dinner</option>
+                          </select>
+                          <select
+                            value={editDraft.meal_variant}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, meal_variant: e.target.value }))}
+                            className="rounded-lg border border-cream-deep px-1.5 py-1 text-xs text-ink outline-none focus:border-green"
+                          >
+                            <option value="standard">Standard</option>
+                            <option value="custom">Custom</option>
+                          </select>
+                        </div>
+                      ) : (
+                        <span className="capitalize text-ink-soft">
+                          {o.meal_type ?? '—'}
+                          {o.meal_variant === 'custom' ? ' · custom' : ''}
+                          {(o.items[0]?.quantity ?? 1) > 1 ? ` ×${o.items[0].quantity}` : ''}
+                        </span>
+                      )}
                     </td>
-                    <td className="stat-figure py-2.5 pr-3 text-ink">{money(o.total_amount)}</td>
+                    <td className="py-2.5 pr-3">
+                      {isEditing ? (
+                        <div className="flex gap-1">
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            placeholder="Qty"
+                            value={editDraft.qty}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, qty: e.target.value }))}
+                            className="w-12 rounded-lg border border-cream-deep px-1.5 py-1 text-xs text-ink outline-none focus:border-green"
+                          />
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            placeholder="₹"
+                            value={editDraft.amount}
+                            onChange={(e) => setEditDraft((d) => ({ ...d, amount: e.target.value }))}
+                            className="w-20 rounded-lg border border-cream-deep px-1.5 py-1 text-xs text-ink outline-none focus:border-green"
+                          />
+                        </div>
+                      ) : (
+                        <span className="stat-figure text-ink">{money(o.total_amount)}</span>
+                      )}
+                    </td>
                     <td className="py-2.5 pr-3">
                       {manual ? (
                         <button
@@ -270,9 +349,27 @@ export default function DailyOrdersPanel({ onMutate }: { onMutate?: () => void }
                     </td>
                     <td className="py-2.5 text-right">
                       {manual && (
-                        <button type="button" onClick={() => remove(o)} className="text-ink-soft hover:text-red" aria-label="Delete">
-                          <IconTrash />
-                        </button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          {isEditing ? (
+                            <>
+                              <button type="button" onClick={() => saveEdit(o)} disabled={editBusy} className="text-green hover:text-green/70 disabled:opacity-40" aria-label="Save">
+                                <IconCheck />
+                              </button>
+                              <button type="button" onClick={() => setEditingId(null)} className="text-ink-soft hover:text-ink" aria-label="Cancel">
+                                <IconX />
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button type="button" onClick={() => startEdit(o)} className="text-ink-soft hover:text-green" aria-label="Edit">
+                                <IconEdit />
+                              </button>
+                              <button type="button" onClick={() => remove(o)} className="text-ink-soft hover:text-red" aria-label="Delete">
+                                <IconTrash />
+                              </button>
+                            </>
+                          )}
+                        </div>
                       )}
                     </td>
                   </tr>
