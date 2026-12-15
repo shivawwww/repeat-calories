@@ -237,10 +237,15 @@ export default function OutstandingPanel({ total, onMutate }: { total: number; o
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setBillGroup(viewing)}
+                  onClick={() => {
+                    const orders = selectedOrders.size > 0
+                      ? viewingOrders.filter((o) => selectedOrders.has(o.id))
+                      : viewingOrders
+                    setBillGroup({ ...viewing, orders, total: orders.reduce((s, o) => s + o.total_amount, 0) })
+                  }}
                   className="rounded-full border border-orange/40 px-3 py-1.5 text-xs font-semibold text-orange hover:bg-orange/10 transition-colors"
                 >
-                  Print Bill
+                  {selectedOrders.size > 0 ? `Print ${selectedOrders.size} Bill` : 'Print Bill'}
                 </button>
                 {selectedOrders.size > 0 ? (
                   <Button size="sm" loading={orderBusy} onClick={markSelectedOrdersPaid}>
