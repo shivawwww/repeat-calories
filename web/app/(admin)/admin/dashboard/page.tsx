@@ -10,6 +10,7 @@ import DailyOrdersPanel from '@/components/admin/DailyOrdersPanel'
 import ExpensesPanel from '@/components/admin/ExpensesPanel'
 import OutstandingPanel from '@/components/admin/OutstandingPanel'
 import ExpensesReportPanel from '@/components/admin/ExpensesReportPanel'
+import OrdersReportPanel from '@/components/admin/OrdersReportPanel'
 import Skeleton from '@/components/ui/Skeleton'
 import { formatIST } from '@/lib/datetime'
 import { Order } from '@/types/models'
@@ -31,11 +32,18 @@ export default function AdminDashboardPage() {
   const [recent, setRecent] = useState<Order[]>([])
   const [loading, setLoading] = useState(true)
   const [wiping, setWiping] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0)
 
   const loadSummary = useCallback(async () => {
     const s = await api.get<Summary>('/api/admin/analytics/summary')
     setSummary(s.obj)
   }, [])
+
+  // Child panels call this after a mutation: refresh totals + the orders report.
+  const onMutate = useCallback(async () => {
+    setRefreshKey((k) => k + 1)
+    await loadSummary()
+  }, [loadSummary])
 
   async function resetAll() {
     if (prompt('This deletes ALL orders, expenses and customers. Type DELETE to confirm.') !== 'DELETE') return
@@ -84,11 +92,15 @@ export default function AdminDashboardPage() {
       )}
 
       <div className="mt-8">
-        <OutstandingPanel total={summary?.total_unpaid ?? 0} onMutate={loadSummary} />
+        <OrdersReportPanel refreshKey={refreshKey} />
+      </div>
+
+      <div className="mt-8">
+        <OutstandingPanel total={summary?.total_unpaid ?? 0} onMutate={onMutate} />
       </div>
 
       <div className="mt-8 grid gap-6 xl:grid-cols-2">
-        <DailyOrdersPanel onMutate={loadSummary} />
+        <DailyOrdersPanel onMutate={onMutate} />
         <ExpensesPanel onMutate={loadSummary} />
       </div>
 
