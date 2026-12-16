@@ -43,7 +43,7 @@ export default function AdminAnalyticsPage() {
         </div>
       ) : (
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
-          <StatCard label="Total Revenue" value={`₹${(summary?.total_revenue ?? 0).toLocaleString('en-IN')}`} icon="💰" tone="green" />
+          <StatCard label="Collected (all time)" value={`₹${(summary?.total_revenue ?? 0).toLocaleString('en-IN')}`} icon="💰" tone="green" />
           <StatCard label="Total Orders" value={String(summary?.total_orders ?? 0)} icon="📦" tone="orange" />
           <StatCard label="Meals Sold" value={String(items.reduce((s, i) => s + i.total_qty, 0))} icon="🍽️" tone="gold" />
         </div>

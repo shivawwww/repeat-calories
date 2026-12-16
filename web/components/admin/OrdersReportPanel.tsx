@@ -148,9 +148,9 @@ export default function OrdersReportPanel({ refreshKey = 0 }: { refreshKey?: num
           [],
           ['Orders', sm.orders],
           ['Meals', sm.meals],
-          ['Total Amount', sm.total],
-          ['Received', sm.received],
-          ['Pending', sm.pending],
+          ['Order Value', sm.total],
+          ['Collected', sm.received],
+          ['Outstanding', sm.pending],
           [],
           ['Date', 'Order No', 'Customer', 'Mobile', 'Meal', 'Variant', 'Qty', 'Amount', 'Status', 'Paid On'],
           ...orders.map((o) => [
@@ -175,14 +175,14 @@ export default function OrdersReportPanel({ refreshKey = 0 }: { refreshKey?: num
           `${rangeLabel}  ·  Generated ${formatIST(new Date(), 'DD MMM YYYY, hh:mm A')}`,
           [
             ['Orders', `${sm.orders} (${sm.meals} meals)`],
-            ['Total', pdfMoney(sm.total)],
-            ['Received', pdfMoney(sm.received)],
-            ['Pending', pdfMoney(sm.pending)],
+            ['Order Value', pdfMoney(sm.total)],
+            ['Collected', pdfMoney(sm.received)],
+            ['Outstanding', pdfMoney(sm.pending)],
           ],
           [
             {
               heading: 'By meal',
-              columns: ['Meal', 'Orders', 'Total', 'Received', 'Pending'],
+              columns: ['Meal', 'Orders', 'Value', 'Collected', 'Outstanding'],
               right: [1, 2, 3, 4],
               rows: Object.entries(report.by_meal).map(([m, b]) => [
                 MEAL_LABELS[m] ?? m, b.orders, pdfMoney(b.total), pdfMoney(b.received), pdfMoney(b.pending),
@@ -190,7 +190,7 @@ export default function OrdersReportPanel({ refreshKey = 0 }: { refreshKey?: num
             },
             {
               heading: 'Day-wise',
-              columns: ['Date', 'Orders', 'Total', 'Received', 'Pending'],
+              columns: ['Date', 'Orders', 'Value', 'Collected', 'Outstanding'],
               right: [1, 2, 3, 4],
               totalRow: true,
               rows: [
@@ -234,7 +234,11 @@ export default function OrdersReportPanel({ refreshKey = 0 }: { refreshKey?: num
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="font-display text-lg font-semibold text-ink">Orders &amp; Revenue</h2>
-          <p className="text-xs text-ink-soft">{rangeLabel}</p>
+          {rangeLabel && (
+            <span className="mt-1 inline-block rounded-full bg-green-soft px-2.5 py-0.5 text-xs font-bold text-green-dark">
+              {rangeLabel}
+            </span>
+          )}
         </div>
         <DownloadButtons
           disabled={!report || loading || !s?.orders}
@@ -300,9 +304,9 @@ export default function OrdersReportPanel({ refreshKey = 0 }: { refreshKey?: num
         <div className={loading ? 'opacity-60 transition-opacity' : ''}>
           <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Tile label="Orders" value={String(s.orders)} sub={`${s.meals} meals`} tone="text-ink" />
-            <Tile label="Total Amount" value={money(s.total)} tone="text-ink" />
-            <Tile label="Received" value={money(s.received)} tone="text-green-dark" />
-            <Tile label="Pending" value={money(s.pending)} tone="text-gold" />
+            <Tile label="Order Value" value={money(s.total)} tone="text-ink" />
+            <Tile label="Collected" value={money(s.received)} tone="text-green-dark" />
+            <Tile label="Outstanding" value={money(s.pending)} tone="text-gold" />
           </div>
 
           {Object.keys(report.by_meal).length > 0 && (
@@ -312,9 +316,9 @@ export default function OrdersReportPanel({ refreshKey = 0 }: { refreshKey?: num
                   <tr className="text-left text-xs uppercase tracking-wide text-ink-soft">
                     <th className="px-3 py-2 sm:px-4 font-semibold">Meal</th>
                     <th className="px-3 py-2 sm:px-4 text-right font-semibold">Orders</th>
-                    <th className="px-3 py-2 sm:px-4 text-right font-semibold">Total</th>
-                    <th className="px-3 py-2 sm:px-4 text-right font-semibold">Received</th>
-                    <th className="px-3 py-2 sm:px-4 text-right font-semibold">Pending</th>
+                    <th className="px-3 py-2 sm:px-4 text-right font-semibold">Value</th>
+                    <th className="px-3 py-2 sm:px-4 text-right font-semibold">Collected</th>
+                    <th className="px-3 py-2 sm:px-4 text-right font-semibold">Outstanding</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-cream-deep">
@@ -343,9 +347,9 @@ export default function OrdersReportPanel({ refreshKey = 0 }: { refreshKey?: num
                     <tr className="text-left uppercase tracking-wide text-ink-soft">
                       <th className="px-3 py-2 sm:px-4 font-semibold">Date</th>
                       <th className="px-3 py-2 sm:px-4 text-right font-semibold">Orders</th>
-                      <th className="px-3 py-2 sm:px-4 text-right font-semibold">Total</th>
-                      <th className="px-3 py-2 sm:px-4 text-right font-semibold">Received</th>
-                      <th className="px-3 py-2 sm:px-4 text-right font-semibold">Pending</th>
+                      <th className="px-3 py-2 sm:px-4 text-right font-semibold">Value</th>
+                      <th className="px-3 py-2 sm:px-4 text-right font-semibold">Collected</th>
+                      <th className="px-3 py-2 sm:px-4 text-right font-semibold">Outstanding</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-cream-deep">

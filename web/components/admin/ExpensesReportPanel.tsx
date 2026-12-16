@@ -249,7 +249,10 @@ export default function ExpensesReportPanel() {
           {!loading && expenses !== null && (
             <>
               <p className="mt-3 text-xs text-ink-soft">
-                {formatIST(from, 'DD MMM YYYY')} — {formatIST(to, 'DD MMM YYYY')} · {expenses.length} entries
+                <span className="mr-1 inline-block rounded-full bg-green-soft px-2.5 py-0.5 font-bold text-green-dark">
+                  {formatIST(from, 'DD MMM YYYY')} — {formatIST(to, 'DD MMM YYYY')}
+                </span>{' '}
+                {expenses.length} entries
               </p>
 
               {expenses.length === 0 ? (

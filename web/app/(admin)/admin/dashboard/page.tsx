@@ -16,6 +16,7 @@ import { formatIST } from '@/lib/datetime'
 import { Order } from '@/types/models'
 
 interface Summary {
+  order_value: number
   total_revenue: number
   today_received: number
   total_unpaid: number
@@ -74,21 +75,37 @@ export default function AdminDashboardPage() {
     <div>
       <h1 className="font-display text-3xl font-semibold text-ink">Dashboard</h1>
 
+      <div className="mt-6 flex items-center gap-2">
+        <h2 className="font-display text-lg font-semibold text-ink">Overview</h2>
+        <span className="rounded-full bg-green-soft px-2.5 py-0.5 text-xs font-bold text-green-dark">All time</span>
+      </div>
+
       {loading ? (
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 5 }).map((_, i) => (
+        <div className="mt-3 grid grid-cols-2 gap-4 lg:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-32" />
           ))}
         </div>
       ) : (
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <StatCard label="Total Revenue" value={money(summary?.total_revenue ?? 0)} icon="💰" tone="green" />
-          <StatCard label="Received Today" value={money(summary?.today_received ?? 0)} icon="✅" tone="green" />
-          <StatCard label="Total Unpaid" value={money(summary?.total_unpaid ?? 0)} icon="⏳" tone="gold" />
-          <StatCard label="Total Expenses" value={money(summary?.total_expenses ?? 0)} icon="🧾" tone="orange" />
-          <StatCard label="Net" value={money(summary?.net ?? 0)} icon="📈" tone={(summary?.net ?? 0) >= 0 ? 'green' : 'orange'} />
-          <StatCard label="Total Orders" value={String(summary?.total_orders ?? 0)} icon="📦" tone="orange" />
-        </div>
+        <>
+          <div className="mt-3 grid grid-cols-2 gap-4 lg:grid-cols-3">
+            <StatCard label="Order Value" value={money(summary?.order_value ?? 0)} icon="🧮" tone="orange" />
+            <StatCard label="Collected" value={money(summary?.total_revenue ?? 0)} icon="💰" tone="green" />
+            <StatCard label="Outstanding" value={money(summary?.total_unpaid ?? 0)} icon="⏳" tone="gold" />
+            <StatCard label="Recorded Expenses" value={money(summary?.total_expenses ?? 0)} icon="🧾" tone="orange" />
+            <StatCard
+              label="Cash Surplus"
+              value={money(summary?.net ?? 0)}
+              icon="📈"
+              tone={(summary?.net ?? 0) >= 0 ? 'green' : 'orange'}
+            />
+            <StatCard label="Total Orders" value={String(summary?.total_orders ?? 0)} icon="📦" tone="orange" />
+          </div>
+          <p className="mt-3 text-xs text-ink-soft">
+            <strong>Cash Surplus</strong> = Collected − Recorded Expenses. This is not profit: it ignores unrecorded
+            costs and ingredients still in stock. <strong>Collected today:</strong> {money(summary?.today_received ?? 0)}
+          </p>
+        </>
       )}
 
       <div className="mt-8">
