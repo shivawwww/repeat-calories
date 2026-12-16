@@ -6,6 +6,8 @@ import Skeleton from '@/components/ui/Skeleton'
 import { formatIST, todayISTDate } from '@/lib/datetime'
 import { Expense, ExpenseCategory } from '@/types/models'
 import { IconChevronRight } from '@/components/ui/icons'
+import { downloadCSV, downloadPDF, pdfMoney, Cell } from '@/lib/exportReport'
+import { DownloadButtons } from '@/components/admin/OrdersReportPanel'
 
 const money = (n: number) => `₹${n.toLocaleString('en-IN')}`
 
@@ -42,6 +44,10 @@ export default function ExpensesReportPanel() {
   const [customTo, setCustomTo] = useState(() => todayISTDate())
   const [expenses, setExpenses] = useState<Expense[] | null>(null)
   const [loading, setLoading] = useState(false)
+  // Range the shown data was loaded for (custom dates may be edited after "Show").
+  const [loaded, setLoaded] = useState<{ from: string; to: string } | null>(null)
+  const [exporting, setExporting] = useState<'csv' | 'pdf' | null>(null)
+  const [error, setError] = useState('')
 
   function getRange(): { from: string; to: string } {
     const today = todayISTDate()
@@ -52,12 +58,20 @@ export default function ExpensesReportPanel() {
 
   async function fetchReport() {
     const { from, to } = getRange()
+    if (from > to) {
+      setError('From date must be before To date')
+      return
+    }
+    setError('')
     setLoading(true)
     try {
       const { obj } = await api.get<(Expense & { _id: string })[]>(
         `/api/admin/expenses/getall?from=${from}&to=${to}`
       )
       setExpenses(withIds(obj))
+      setLoaded({ from, to })
+    } catch {
+      setError('Could not load expenses')
     } finally {
       setLoading(false)
     }
@@ -83,7 +97,73 @@ export default function ExpensesReportPanel() {
       ).sort((a, b) => b[1].total - a[1].total)
     : []
 
-  const { from, to } = getRange()
+  const from = loaded?.from ?? getRange().from
+  const to = loaded?.to ?? getRange().to
+
+  async function exportReport(kind: 'csv' | 'pdf') {
+    if (!expenses || !loaded) return
+    setExporting(kind)
+    setError('')
+    try {
+      const label = `${formatIST(loaded.from, 'DD MMM YYYY')} — ${formatIST(loaded.to, 'DD MMM YYYY')}`
+      const fileRange = loaded.from === loaded.to ? loaded.from : `${loaded.from}_to_${loaded.to}`
+      const sorted = [...expenses].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+      const cap = (c: string) => c.charAt(0).toUpperCase() + c.slice(1)
+
+      if (kind === 'csv') {
+        const rows: Cell[][] = [
+          ['Expenses Report', label],
+          [],
+          ['Category', 'Total'],
+          ...byCategory.map(([c, { total }]) => [cap(c), total]),
+          ['Total', grandTotal],
+          [],
+          ['Date', 'Category', 'Description', 'Amount', 'Notes'],
+          ...sorted.map((e) => [formatIST(e.date, 'DD-MM-YYYY'), cap(e.category), e.description, e.amount, e.notes ?? '']),
+          ['', '', 'Total', grandTotal, ''],
+        ]
+        await downloadCSV(`expenses-${fileRange}.csv`, rows)
+      } else {
+        await downloadPDF(
+          `expenses-${fileRange}.pdf`,
+          'Expenses Report',
+          `${label}  ·  Generated ${formatIST(new Date(), 'DD MMM YYYY, hh:mm A')}`,
+          [
+            ['Total Expenses', pdfMoney(grandTotal)],
+            ['Entries', String(expenses.length)],
+            ['Categories', String(byCategory.length)],
+          ],
+          [
+            {
+              heading: 'By category',
+              columns: ['Category', 'Entries', 'Total'],
+              right: [1, 2],
+              totalRow: true,
+              rows: [
+                ...byCategory.map(([c, { total, items }]) => [cap(c), items.length, pdfMoney(total)]),
+                ['Total', expenses.length, pdfMoney(grandTotal)],
+              ],
+            },
+            {
+              heading: 'All expenses',
+              columns: ['Date', 'Category', 'Description', 'Amount'],
+              widths: [1, 1.2, 3, 1],
+              right: [3],
+              totalRow: true,
+              rows: [
+                ...sorted.map((e) => [formatIST(e.date, 'DD MMM YYYY'), cap(e.category), e.description, pdfMoney(e.amount)]),
+                ['Total', '', '', pdfMoney(grandTotal)],
+              ],
+            },
+          ]
+        )
+      }
+    } catch {
+      setError('Download failed')
+    } finally {
+      setExporting(null)
+    }
+  }
 
   return (
     <section className="rounded-3xl border border-cream-deep bg-cream-soft p-6">
@@ -100,12 +180,13 @@ export default function ExpensesReportPanel() {
       {open && (
         <div className="mt-4">
           {/* Preset selector */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2">
             {(Object.keys(PRESET_LABELS) as Preset[]).map((p) => (
               <button
                 key={p}
                 type="button"
-                onClick={() => { setPreset(p); setExpenses(null) }}
+                onClick={() => { setPreset(p); setExpenses(null); setLoaded(null) }}
                 className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
                   preset === p ? 'bg-green text-cream-soft' : 'bg-cream-deep/50 text-ink-soft hover:bg-cream-deep'
                 }`}
@@ -114,16 +195,22 @@ export default function ExpensesReportPanel() {
               </button>
             ))}
           </div>
+          <DownloadButtons
+            disabled={!expenses || loading || expenses.length === 0}
+            exporting={exporting}
+            onExport={exportReport}
+          />
+          </div>
 
           {preset === 'custom' && (
-            <div className="mt-3 flex flex-wrap items-end gap-3">
+            <div className="mt-3 grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
               <div>
                 <p className="mb-1 text-xs text-ink-soft">From</p>
                 <input
                   type="date"
                   value={customFrom}
                   onChange={(e) => { setCustomFrom(e.target.value); setExpenses(null) }}
-                  className="rounded-xl border-2 border-cream-deep bg-white px-3 py-1.5 text-sm text-ink outline-none focus:border-green"
+                  className="w-full rounded-xl border-2 border-cream-deep bg-white px-3 py-1.5 text-sm text-ink outline-none focus:border-green"
                 />
               </div>
               <div>
@@ -132,13 +219,13 @@ export default function ExpensesReportPanel() {
                   type="date"
                   value={customTo}
                   onChange={(e) => { setCustomTo(e.target.value); setExpenses(null) }}
-                  className="rounded-xl border-2 border-cream-deep bg-white px-3 py-1.5 text-sm text-ink outline-none focus:border-green"
+                  className="w-full rounded-xl border-2 border-cream-deep bg-white px-3 py-1.5 text-sm text-ink outline-none focus:border-green"
                 />
               </div>
               <button
                 type="button"
                 onClick={fetchReport}
-                className="rounded-full bg-green px-4 py-1.5 text-sm font-semibold text-cream-soft hover:bg-green/90 transition-colors"
+                className="col-span-2 rounded-full bg-green px-4 py-1.5 text-sm font-semibold text-cream-soft hover:bg-green/90 transition-colors"
               >
                 Show
               </button>
@@ -154,6 +241,8 @@ export default function ExpensesReportPanel() {
               Show
             </button>
           )}
+
+          {error && <p className="mt-3 text-sm text-red">{error}</p>}
 
           {loading && <Skeleton className="mt-4 h-32" />}
 
