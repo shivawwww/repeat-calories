@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
 import { api, withIds, ApiError } from '@/lib/api'
 import { useToast } from '@/components/ui/Toast'
 import Button from '@/components/ui/Button'
@@ -110,22 +111,35 @@ export default function AdminCustomersPage() {
           filtered.map((c) => {
             const addr = c.addresses?.find((a) => a.is_default) ?? c.addresses?.[0]
             return (
-              <button
+              <div
                 key={c.id}
-                onClick={() =>
-                  setDraft({ id: c.id, name: c.name, mobile: c.mobile, area: addr?.area ?? '', notes: c.walkin_notes ?? '' })
-                }
-                className="flex items-center justify-between rounded-2xl border border-cream-deep bg-cream-soft px-4 py-3 text-left transition-colors hover:border-green"
+                className="flex items-center justify-between gap-3 rounded-2xl border border-cream-deep bg-cream-soft px-4 py-3 transition-colors hover:border-green"
               >
-                <div>
-                  <p className="font-semibold text-ink">{c.name}</p>
+                <Link href={`/admin/customers/${c.id}`} className="min-w-0 flex-1">
+                  <p className="truncate font-semibold text-ink">{c.name}</p>
                   <p className="text-xs text-ink-soft">
                     {c.mobile}
-                    {addr?.area ? ` · ${addr.area}` : ''}
+                    {addr?.area ? ` · ${addr.area}` : ''} · since {formatIST(c.created_at, 'DD MMM YYYY')}
                   </p>
+                </Link>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft({ id: c.id, name: c.name, mobile: c.mobile, area: addr?.area ?? '', notes: c.walkin_notes ?? '' })
+                    }
+                    className="rounded-full border border-cream-deep px-3 py-1 text-xs font-semibold text-ink-soft hover:border-green hover:text-green"
+                  >
+                    Edit
+                  </button>
+                  <Link
+                    href={`/admin/customers/${c.id}`}
+                    className="rounded-full bg-green px-3 py-1 text-xs font-semibold text-cream-soft hover:bg-green/90"
+                  >
+                    Statement
+                  </Link>
                 </div>
-                <span className="text-xs text-ink-soft">{formatIST(c.created_at, 'DD MMM YYYY')}</span>
-              </button>
+              </div>
             )
           })
         )}

@@ -2,63 +2,57 @@ import { getDb } from '@/lib/db'
 import { getCurrentAdmin } from '@/lib/auth'
 import { success, fail } from '@/lib/apiResponse'
 import { istDayRange, todayISTDate } from '@/lib/datetime'
+import { balanceOf, entriesOf, paidOf, round2 } from '@/lib/payments'
 import { ExpenseDoc, OrderDoc } from '@/types/db'
 
-const sumField = (rows: { total?: number }[]) => rows[0]?.total ?? 0
-
+// All-time dashboard figures. Computed in JS (not $group) because partial
+// payments and pre-tracking paid orders need lib/payments.ts' rules; the order
+// count is small enough for this to be cheap.
 export async function GET() {
   const admin = await getCurrentAdmin()
   if (!admin) return fail('Unauthorized', 403)
 
   const db = await getDb()
-  const orders = db.collection<OrderDoc>('orders')
   const today = todayISTDate()
-  const { start, end } = istDayRange(today)
+  const todayEnd = istDayRange(today).end
 
-  const [revenueRows, receivedRows, unpaidRows, totalOrders, expenseRows, orderValueRows] = await Promise.all([
-    // Money actually collected, all time.
-    orders.aggregate<{ total: number }>([
-      { $match: { payment_status: 'paid' } },
-      { $group: { _id: null, total: { $sum: '$total_amount' } } },
-    ]).toArray(),
-    // Collected today — keyed by when the money landed.
-    orders.aggregate<{ total: number }>([
-      { $match: { payment_status: 'paid', paid_at: { $gte: start, $lte: end } } },
-      { $group: { _id: null, total: { $sum: '$total_amount' } } },
-    ]).toArray(),
-    // Money we can actually ask for = unpaid meals whose service date has passed.
-    orders.aggregate<{ total: number }>([
-      {
-        $match: {
-          payment_status: 'pending',
-          created_at: { $lte: end },
-        },
-      },
-      { $group: { _id: null, total: { $sum: '$total_amount' } } },
-    ]).toArray(),
-    orders.countDocuments({}),
-    db.collection<ExpenseDoc>('expenses').aggregate<{ total: number }>([
-      { $group: { _id: null, total: { $sum: '$amount' } } },
-    ]).toArray(),
-    // Everything billed (paid + unpaid), excluding cancelled / failed orders.
-    orders.aggregate<{ total: number }>([
-      { $match: { payment_status: { $in: ['paid', 'pending'] }, status: { $ne: 'cancelled' } } },
-      { $group: { _id: null, total: { $sum: '$total_amount' } } },
-    ]).toArray(),
+  const [orders, expenseRows] = await Promise.all([
+    db
+      .collection<OrderDoc>('orders')
+      .find(
+        {},
+        { projection: { total_amount: 1, payment_status: 1, paid_at: 1, amount_paid: 1, payments: 1, created_at: 1, status: 1 } }
+      )
+      .toArray(),
+    db
+      .collection<ExpenseDoc>('expenses')
+      .aggregate<{ total: number }>([{ $group: { _id: null, total: { $sum: '$amount' } } }])
+      .toArray(),
   ])
 
-  const total_revenue = sumField(revenueRows)
-  const total_expenses = sumField(expenseRows)
+  let order_value = 0
+  let collected = 0
+  let outstanding = 0
+  let today_received = 0
+  for (const o of orders) {
+    const billable = o.status !== 'cancelled' && ['paid', 'pending', 'partial'].includes(o.payment_status)
+    if (!billable) continue
+    order_value += o.total_amount
+    collected += paidOf(o)
+    if (o.created_at <= todayEnd) outstanding += balanceOf(o)
+    for (const e of entriesOf(o)) if (e.date === today) today_received += e.amount
+  }
 
-  // total_revenue = money collected (kept under this name for existing callers).
+  const total_expenses = expenseRows[0]?.total ?? 0
+  // total_revenue = money collected (name kept for existing callers).
   // net = collected − recorded expenses: a cash surplus, NOT profit.
   return success('Analytics summary fetched', {
-    order_value: sumField(orderValueRows),
-    total_revenue,
-    today_received: sumField(receivedRows),
-    total_unpaid: sumField(unpaidRows),
+    order_value: round2(order_value),
+    total_revenue: round2(collected),
+    today_received: round2(today_received),
+    total_unpaid: round2(outstanding),
     total_expenses,
-    net: Math.round((total_revenue - total_expenses) * 100) / 100,
-    total_orders: totalOrders,
+    net: round2(collected - total_expenses),
+    total_orders: orders.length,
   })
 }

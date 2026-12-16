@@ -2,7 +2,7 @@ import { Db } from 'mongodb'
 import { v4 as uuidv4 } from 'uuid'
 import { generateOrderNumber, OrderNumberKind } from '@/lib/orderNumber'
 import { istDateAtNoon, nowIST } from '@/lib/datetime'
-import { MealType, MealVariant, OrderDoc, UserDoc } from '@/types/db'
+import { MealType, MealVariant, OrderDoc, PaymentMethodKind, UserDoc } from '@/types/db'
 
 const MEAL_TITLE: Record<MealType, string> = { lunch: 'Lunch', dinner: 'Dinner' }
 const VARIANT_LABEL: Record<MealVariant, string> = { standard: 'Standard', custom: 'Custom' }
@@ -19,6 +19,8 @@ export interface ManualOrderInput {
   amount: number // unit price
   quantity?: number // defaults to 1
   paid: boolean
+  // How it was paid when `paid` (defaults to 'unknown', e.g. historical imports).
+  payment_method?: PaymentMethodKind
   notes?: string
   numberKind?: Extract<OrderNumberKind, 'manual' | 'legacy'>
 }
@@ -32,6 +34,7 @@ export async function buildManualOrder(db: Db, input: ManualOrderInput): Promise
   const name = mealLabel(input.meal_type, input.meal_variant)
   const qty = input.quantity && input.quantity > 0 ? Math.floor(input.quantity) : 1
   const total = input.amount * qty
+  const paidAt = istDateAtNoon(input.date)
 
   return {
     _id: uuidv4(),
@@ -56,7 +59,21 @@ export async function buildManualOrder(db: Db, input: ManualOrderInput): Promise
     status: 'confirmed',
     payment_method: 'manual',
     payment_status: input.paid ? 'paid' : 'pending',
-    paid_at: input.paid ? istDateAtNoon(input.date) : undefined,
+    paid_at: input.paid ? paidAt : undefined,
+    amount_paid: input.paid ? total : 0,
+    payments: input.paid
+      ? [
+          {
+            id: uuidv4(),
+            receipt_id: uuidv4(),
+            amount: total,
+            method: input.payment_method ?? 'unknown',
+            date: input.date,
+            paid_at: paidAt,
+            recorded_at: now,
+          },
+        ]
+      : [],
     source: 'manual',
     meal_type: input.meal_type,
     meal_variant: input.meal_variant,

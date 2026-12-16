@@ -23,6 +23,7 @@ export interface User {
   fcmTokens?: string[]
   is_walkin?: boolean
   walkin_notes?: string
+  last_reminder_at?: string
   created_at: string
   updated_at: string
 }
@@ -74,7 +75,7 @@ export type OrderStatus =
   | 'delivered'
   | 'cancelled'
 
-export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'refunded'
+export type PaymentStatus = 'pending' | 'partial' | 'paid' | 'failed' | 'refunded'
 
 export type MealType = 'lunch' | 'dinner'
 export type MealVariant = 'standard' | 'custom'
@@ -86,6 +87,21 @@ export interface OrderItem {
   price: number
   quantity: number
   subtotal: number
+}
+
+// One payment applied to an order. A single customer payment ("receipt") can be
+// split across several orders, oldest first — entries share a receipt_id.
+export type PaymentMethodKind = 'upi' | 'cash' | 'bank' | 'other' | 'unknown'
+
+export interface PaymentEntry {
+  id: string
+  receipt_id: string
+  amount: number
+  method: PaymentMethodKind
+  date: string // 'YYYY-MM-DD' the money was received (IST)
+  paid_at: string // timestamp the payment was recorded against (IST)
+  note?: string
+  recorded_at: string
 }
 
 export interface Order {
@@ -102,6 +118,10 @@ export interface Order {
   payment_method: 'razorpay' | 'cod' | 'manual'
   payment_status: PaymentStatus
   paid_at?: string
+  // Partial-payment tracking (manual orders). Orders paid before this existed have
+  // neither field; treat them as fully paid at paid_at (see lib/payments.ts).
+  amount_paid?: number
+  payments?: PaymentEntry[]
   source?: OrderSource
   meal_type?: MealType
   meal_variant?: MealVariant

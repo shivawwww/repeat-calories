@@ -4,6 +4,7 @@ import { getCurrentAdmin } from '@/lib/auth'
 import { success, fail } from '@/lib/apiResponse'
 import { nowIST } from '@/lib/datetime'
 import { OrderDoc } from '@/types/db'
+import { paymentFieldsAfterTotalChange } from '@/lib/paymentsServer'
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await getCurrentAdmin()
@@ -32,6 +33,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const updatedItem = { ...order.items[0], price, quantity: qty, subtotal }
 
+  const pay = paymentFieldsAfterTotalChange(order, total_amount)
   await db.collection<OrderDoc>('orders').updateOne({ _id: id }, {
     $set: {
       meal_type,
@@ -40,7 +42,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       subtotal,
       total_amount,
       updated_at: nowIST(),
+      ...pay.set,
     },
+    ...(Object.keys(pay.unset).length ? { $unset: pay.unset } : {}),
   })
 
   return success('Order updated', { id })

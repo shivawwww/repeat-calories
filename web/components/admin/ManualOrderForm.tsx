@@ -7,6 +7,7 @@ import Button from '@/components/ui/Button'
 import { Input, Select } from '@/components/ui/Input'
 import { IconPlus, IconTrash } from '@/components/ui/icons'
 import { weekdayKey } from '@/lib/datetime'
+import { MethodPicker, PayMethod } from '@/components/admin/RecordPaymentModal'
 import CustomerPicker, { PickedCustomer } from '@/components/admin/CustomerPicker'
 import { MealType, MealVariant, PricingSettings } from '@/types/models'
 
@@ -44,6 +45,7 @@ export default function ManualOrderForm({
   const [customer, setCustomer] = useState<PickedCustomer | null>(null)
   const [lines, setLines] = useState<Line[]>([newLine(date, pricing)])
   const [paid, setPaid] = useState(true)
+  const [method, setMethod] = useState<PayMethod>('upi')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -119,6 +121,7 @@ export default function ManualOrderForm({
           amount: l.a,
           quantity: l.q,
           paid,
+          payment_method: paid ? method : undefined,
         })
       }
       show(`Logged ${clean.length} item${clean.length > 1 ? 's' : ''}`, 'success')
@@ -191,10 +194,13 @@ export default function ManualOrderForm({
       </button>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <label className="flex items-center gap-2 text-sm font-medium text-ink">
-          <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} className="h-4 w-4 accent-green" />
-          Paid
-        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-sm font-medium text-ink">
+            <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} className="h-4 w-4 accent-green" />
+            Paid
+          </label>
+          {paid && <MethodPicker value={method} onChange={setMethod} />}
+        </div>
         <span className="text-sm text-ink-soft">
           Total <b className="stat-figure text-ink">{money(total)}</b>
         </span>

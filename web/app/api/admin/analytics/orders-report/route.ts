@@ -4,6 +4,7 @@ import { getCurrentAdmin } from '@/lib/auth'
 import { success, fail } from '@/lib/apiResponse'
 import { istDayRange } from '@/lib/datetime'
 import { OrderDoc } from '@/types/db'
+import { balanceOf, paidOf, round2 } from '@/lib/payments'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
@@ -36,7 +37,7 @@ export async function GET(req: NextRequest) {
   const rows = await db
     .collection<OrderDoc>('orders')
     .find(Object.keys(createdAt).length ? { created_at: createdAt } : {}, {
-      projection: { created_at: 1, total_amount: 1, payment_status: 1, meal_type: 1, items: 1 },
+      projection: { created_at: 1, total_amount: 1, payment_status: 1, paid_at: 1, amount_paid: 1, meal_type: 1, items: 1, status: 1 },
     })
     .toArray()
 
@@ -46,17 +47,19 @@ export async function GET(req: NextRequest) {
   const byMeal: Record<string, Bucket> = {}
 
   for (const o of rows) {
+    if (o.status === 'cancelled' || !['paid', 'pending', 'partial'].includes(o.payment_status)) continue
     const day = o.created_at.slice(0, 10)
     const meal = o.meal_type ?? 'other'
     const qty = (o.items ?? []).reduce((s, i) => s + (i.quantity || 0), 0) || 1
     const amt = o.total_amount || 0
-    const paid = o.payment_status === 'paid'
+    const paid = paidOf(o)
+    const due = balanceOf(o)
     for (const b of [summary, (byDay[day] ??= empty()), (byMeal[meal] ??= empty())]) {
       b.orders += 1
       b.meals += qty
-      b.total += amt
-      if (paid) b.received += amt
-      else b.pending += amt
+      b.total = round2(b.total + amt)
+      b.received = round2(b.received + paid)
+      b.pending = round2(b.pending + due)
     }
   }
 

@@ -3,6 +3,9 @@
 import { useRef } from 'react'
 import { formatIST } from '@/lib/datetime'
 import { Order } from '@/types/models'
+import { balanceOf, paidOf } from '@/lib/payments'
+
+const statusLabel = (o: Order) => (o.payment_status === 'paid' ? 'Paid' : o.payment_status === 'partial' ? 'Partly paid' : 'Unpaid')
 
 interface SingleProps {
   order: Order
@@ -66,6 +69,7 @@ function buildBillHtml(order: Order): string {
     )
     .join('')
   const paid = order.payment_status === 'paid'
+  const partial = order.payment_status === 'partial'
 
   const body = `
   <div class="header"><div class="logo">Repeat Calories</div><div class="tagline">Rep. Eat. Repeat.</div></div>
@@ -87,11 +91,12 @@ function buildBillHtml(order: Order): string {
     <tr><td style="color:#9b8d80">Subtotal</td><td style="text-align:right">₹${order.subtotal}</td></tr>
     <tr><td style="color:#9b8d80">Delivery</td><td style="text-align:right">₹${order.delivery_charge}</td></tr>
     <tr class="total-row"><td>Total</td><td style="text-align:right">₹${order.total_amount}</td></tr>
+    ${partial ? `<tr><td style="color:#9b8d80">Paid</td><td style="text-align:right">₹${paidOf(order)}</td></tr><tr class="total-row"><td>Balance due</td><td style="text-align:right">₹${balanceOf(order)}</td></tr>` : ''}
   </tbody></table>
   <hr class="divider"/>
   <div style="display:flex;align-items:center;justify-content:space-between">
     <div><div class="label">Payment</div><div class="value" style="text-transform:capitalize">${order.payment_method}</div></div>
-    <span class="status ${paid ? 'status-paid' : 'status-unpaid'}">${paid ? 'Paid' : 'Unpaid'}</span>
+    <span class="status ${paid ? 'status-paid' : 'status-unpaid'}">${statusLabel(order)}</span>
   </div>
   ${order.notes ? `<hr class="divider"/><div class="label">Notes</div><div style="font-size:12px;color:#2a2219;margin-top:2px">${order.notes}</div>` : ''}
   <div class="footer" style="margin-top:16px">Thank you for ordering! 🧡</div>`
@@ -102,6 +107,8 @@ function buildBillHtml(order: Order): string {
 function buildConsolidatedBillHtml(orders: Order[], customer: { name: string; mobile: string }): string {
   const sorted = [...orders].sort((a, b) => (a.created_at < b.created_at ? -1 : 1))
   const grandTotal = sorted.reduce((s, o) => s + o.total_amount, 0)
+  const paidTotal = sorted.reduce((s, o) => s + paidOf(o), 0)
+  const dueTotal = sorted.reduce((s, o) => s + balanceOf(o), 0)
 
   const orderBlocks = sorted
     .map((o) => {
@@ -143,12 +150,13 @@ function buildConsolidatedBillHtml(orders: Order[], customer: { name: string; mo
   ${orderBlocks}
   <hr class="divider"/>
   <table class="totals"><tbody>
-    <tr class="total-row"><td>Total Outstanding</td><td style="text-align:right">₹${grandTotal.toLocaleString('en-IN')}</td></tr>
+    ${paidTotal > 0 ? `<tr><td style="color:#9b8d80">Total</td><td style="text-align:right">₹${grandTotal.toLocaleString('en-IN')}</td></tr><tr><td style="color:#9b8d80">Paid</td><td style="text-align:right">₹${paidTotal.toLocaleString('en-IN')}</td></tr>` : ''}
+    <tr class="total-row"><td>Balance Due</td><td style="text-align:right">₹${dueTotal.toLocaleString('en-IN')}</td></tr>
   </tbody></table>
   <hr class="divider"/>
   <div style="display:flex;align-items:center;justify-content:space-between">
     <div class="label">Payment Status</div>
-    <span class="status status-unpaid">Unpaid</span>
+    <span class="status ${dueTotal <= 0 ? 'status-paid' : 'status-unpaid'}">${dueTotal <= 0 ? 'Paid' : paidTotal > 0 ? 'Partly paid' : 'Unpaid'}</span>
   </div>
   <div class="footer" style="margin-top:16px">Thank you for ordering! 🧡</div>`
 
@@ -163,6 +171,9 @@ export default function BillModal(props: Props) {
   const customer = isMulti ? props.customer : { name: props.order.user_snapshot.name, mobile: props.order.user_snapshot.mobile }
   const ordersArr = isMulti ? props.orders : [props.order]
   const grandTotal = ordersArr.reduce((s, o) => s + o.total_amount, 0)
+  const paidTotal = ordersArr.reduce((s, o) => s + paidOf(o), 0)
+  const dueTotal = ordersArr.reduce((s, o) => s + balanceOf(o), 0)
+  const previewStatus = dueTotal <= 0 ? 'Paid' : paidTotal > 0 ? 'Partly paid' : 'Unpaid'
   const sortedOrders = [...ordersArr].sort((a, b) => (a.created_at < b.created_at ? -1 : 1))
 
   function getHtml() {
@@ -319,17 +330,33 @@ export default function BillModal(props: Props) {
 
           {/* Grand total */}
           <div className="flex justify-between font-bold text-sm text-ink">
-            <span>{isMulti ? 'Total Outstanding' : 'Total'}</span>
+            <span>Total</span>
             <span>₹{grandTotal.toLocaleString('en-IN')}</span>
           </div>
+          {paidTotal > 0 && dueTotal > 0 && (
+            <>
+              <div className="mt-1 flex justify-between text-xs text-ink-soft">
+                <span>Paid</span>
+                <span>₹{paidTotal.toLocaleString('en-IN')}</span>
+              </div>
+              <div className="mt-1 flex justify-between text-sm font-bold text-ink">
+                <span>Balance due</span>
+                <span>₹{dueTotal.toLocaleString('en-IN')}</span>
+              </div>
+            </>
+          )}
 
           <hr className="border-dashed border-cream-deep my-3" />
 
           {/* Payment status */}
           <div className="flex items-center justify-between">
             <p className="text-ink-soft uppercase tracking-wide text-[10px]">Payment Status</p>
-            <span className="rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wide bg-gold/15 text-gold">
-              Unpaid
+            <span
+              className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wide ${
+                dueTotal <= 0 ? 'bg-green-soft text-green-dark' : 'bg-gold/15 text-gold'
+              }`}
+            >
+              {previewStatus}
             </span>
           </div>
 

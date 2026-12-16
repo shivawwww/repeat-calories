@@ -154,10 +154,14 @@ export default function AdminDashboardPage() {
                   <span className="stat-figure font-semibold text-ink">₹{o.total_amount}</span>
                   <span
                     className={`rounded-full px-2.5 py-1 text-xs font-bold ${
-                      o.payment_status === 'paid' ? 'bg-green-soft text-green-dark' : 'bg-gold/15 text-gold'
+                      o.payment_status === 'paid'
+                        ? 'bg-green-soft text-green-dark'
+                        : o.payment_status === 'partial'
+                          ? 'bg-orange-soft text-orange-dark'
+                          : 'bg-gold/15 text-gold'
                     }`}
                   >
-                    {o.payment_status === 'paid' ? 'Paid' : 'Unpaid'}
+                    {o.payment_status === 'paid' ? 'Paid' : o.payment_status === 'partial' ? 'Partial' : 'Unpaid'}
                   </span>
                 </div>
               </Link>

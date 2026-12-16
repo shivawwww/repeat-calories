@@ -62,7 +62,7 @@ export default function AdminOrdersPage() {
         ) : orders.length === 0 ? (
           <p className="py-16 text-center text-sm text-ink-soft">No orders in this view.</p>
         ) : (
-          orders.map((o) => <OrderRow key={o.id} order={o} />)
+          orders.map((o) => <OrderRow key={o.id} order={o} onChanged={() => fetchOrders(filter.payment, true)} />)
         )}
       </div>
     </div>

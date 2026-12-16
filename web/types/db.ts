@@ -33,6 +33,7 @@ export interface UserDoc {
   // password_hash is null, is_active is false, email is a synthetic placeholder.
   is_walkin?: boolean
   walkin_notes?: string
+  last_reminder_at?: string
   created_at: string
   updated_at: string
 }
@@ -97,6 +98,21 @@ export type MealType = 'lunch' | 'dinner'
 export type MealVariant = 'standard' | 'custom'
 export type OrderSource = 'online' | 'manual'
 
+// One payment applied to an order. A single customer payment ("receipt") can be
+// split across several orders, oldest first — entries share a receipt_id.
+export type PaymentMethodKind = 'upi' | 'cash' | 'bank' | 'other' | 'unknown'
+
+export interface PaymentEntryDoc {
+  id: string
+  receipt_id: string
+  amount: number
+  method: PaymentMethodKind
+  date: string // 'YYYY-MM-DD' the money was received (IST)
+  paid_at: string // timestamp the payment was recorded against (IST)
+  note?: string
+  recorded_at: string
+}
+
 export interface OrderDoc {
   _id: string
   order_number: string
@@ -113,6 +129,10 @@ export interface OrderDoc {
   // Set the moment money actually lands — Razorpay capture, or an admin marking a
   // manual order paid. Drives the dashboard "Today Received" figure.
   paid_at?: string
+  // Partial-payment tracking (manual orders). Orders paid before this existed have
+  // neither field; treat them as fully paid at paid_at (see lib/payments.ts).
+  amount_paid?: number
+  payments?: PaymentEntryDoc[]
   // 'online' = placed by a customer through the website; 'manual' = logged by the admin.
   source?: OrderSource
   meal_type?: MealType

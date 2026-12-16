@@ -9,6 +9,8 @@ import { IconTrash, IconEdit, IconCheck, IconX } from '@/components/ui/icons'
 import { formatIST, weekdayKey, WEEKDAY_KEYS, WeekdayKey } from '@/lib/datetime'
 import { DayPrices, Order, PricingSettings } from '@/types/models'
 import ManualOrderForm from '@/components/admin/ManualOrderForm'
+import RecordPaymentModal, { PayPill } from '@/components/admin/RecordPaymentModal'
+import { balanceOf } from '@/lib/payments'
 
 const money = (n: number) => `₹${n.toLocaleString('en-IN')}`
 const DAY_LABEL: Record<WeekdayKey, string> = { sun: 'Sun', mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat' }
@@ -34,6 +36,7 @@ export default function DailyOrdersPanel({ onMutate }: { onMutate?: () => void }
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState<{ meal_type: string; meal_variant: string; qty: string; amount: string }>({ meal_type: 'lunch', meal_variant: 'standard', qty: '1', amount: '' })
   const [editBusy, setEditBusy] = useState(false)
+  const [paying, setPaying] = useState<Order | null>(null)
   const [editingPricing, setEditingPricing] = useState(false)
   const [lunchDraft, setLunchDraft] = useState<DayDraft>(emptyDraft())
   const [dinnerDraft, setDinnerDraft] = useState<DayDraft>(emptyDraft())
@@ -68,9 +71,12 @@ export default function DailyOrdersPanel({ onMutate }: { onMutate?: () => void }
     onMutate?.()
   }
 
+  // Unpaid / partial → record a payment. Paid → offer to undo (clears its payments).
   async function togglePaid(o: Order) {
+    if (o.payment_status !== 'paid') return setPaying(o)
+    if (!confirm(`Mark ${o.order_number} unpaid? This removes its recorded payments.`)) return
     try {
-      await api.patch(`/api/admin/orders/${o.id}/payment`, { paid: o.payment_status !== 'paid' })
+      await api.patch(`/api/admin/orders/${o.id}/payment`, { paid: false })
       refresh()
     } catch {
       show('Could not update payment', 'error')
@@ -147,8 +153,8 @@ export default function DailyOrdersPanel({ onMutate }: { onMutate?: () => void }
     }
   }
 
-  const received = orders.filter((o) => o.payment_status === 'paid').reduce((s, o) => s + o.total_amount, 0)
-  const unpaid = orders.filter((o) => o.payment_status !== 'paid').reduce((s, o) => s + o.total_amount, 0)
+  const received = orders.reduce((s, o) => s + (o.total_amount - balanceOf(o)), 0)
+  const unpaid = orders.reduce((s, o) => s + balanceOf(o), 0)
 
   const today = weekdayKey(date)
   const todayLunch = pricing.lunch[today]
@@ -334,14 +340,12 @@ export default function DailyOrdersPanel({ onMutate }: { onMutate?: () => void }
                     </td>
                     <td className="py-2.5 pr-3">
                       {manual ? (
-                        <button
-                          type="button"
-                          onClick={() => togglePaid(o)}
-                          className={`rounded-full px-2.5 py-1 text-xs font-bold uppercase tracking-wide ${
-                            o.payment_status === 'paid' ? 'bg-green-soft text-green-dark' : 'bg-gold/15 text-gold'
-                          }`}
-                        >
-                          {o.payment_status === 'paid' ? 'Paid' : 'Mark paid'}
+                        <button type="button" onClick={() => togglePaid(o)} className="whitespace-nowrap">
+                          {o.payment_status === 'pending' ? (
+                            <span className="rounded-full bg-gold/15 px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-gold">Mark paid</span>
+                          ) : (
+                            <PayPill status={o.payment_status} balance={balanceOf(o)} />
+                          )}
                         </button>
                       ) : (
                         <Badge tone={o.payment_status === 'paid' ? 'green' : 'gold'}>{o.payment_status}</Badge>
@@ -383,6 +387,16 @@ export default function DailyOrdersPanel({ onMutate }: { onMutate?: () => void }
       <div className="mt-5">
         <ManualOrderForm date={date} pricing={pricing} onAdded={refresh} />
       </div>
+
+      {paying && (
+        <RecordPaymentModal
+          customer={{ user_id: paying.user_id, name: paying.user_snapshot.name }}
+          balance={balanceOf(paying)}
+          orderIds={[paying.id]}
+          onClose={() => setPaying(null)}
+          onDone={refresh}
+        />
+      )}
     </section>
   )
 }

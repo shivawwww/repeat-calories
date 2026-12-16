@@ -7,6 +7,8 @@ import { useToast } from '@/components/ui/Toast'
 import { formatIST } from '@/lib/datetime'
 import { Order } from '@/types/models'
 import BillModal from '@/components/admin/BillModal'
+import RecordPaymentModal, { PayPill } from '@/components/admin/RecordPaymentModal'
+import { balanceOf } from '@/lib/payments'
 
 function elapsed(createdAt: string): string {
   const diffMs = Date.now() - new Date(createdAt).getTime()
@@ -17,19 +19,22 @@ function elapsed(createdAt: string): string {
   return `${Math.floor(hrs / 24)}d ago`
 }
 
-export default function OrderRow({ order }: { order: Order }) {
+export default function OrderRow({ order, onChanged }: { order: Order; onChanged?: () => void }) {
   const { show } = useToast()
-  const [paid, setPaid] = useState(order.payment_status === 'paid')
   const [payBusy, setPayBusy] = useState(false)
   const [showBill, setShowBill] = useState(false)
+  const [paying, setPaying] = useState(false)
   const isManual = order.source === 'manual'
+  const paid = order.payment_status === 'paid'
 
   async function togglePaid() {
+    if (!paid) return setPaying(true)
+    if (!confirm(`Mark ${order.order_number} unpaid? This removes its recorded payments.`)) return
     setPayBusy(true)
     try {
-      await api.patch(`/api/admin/orders/${order.id}/payment`, { paid: !paid })
-      setPaid(!paid)
-      show('Payment updated', 'success')
+      await api.patch(`/api/admin/orders/${order.id}/payment`, { paid: false })
+      show('Payment removed', 'success')
+      onChanged?.()
     } catch {
       show('Could not update payment', 'error')
     } finally {
@@ -80,15 +85,12 @@ export default function OrderRow({ order }: { order: Order }) {
       <div className="mt-4 flex items-center gap-2 flex-wrap">
         <span className="stat-figure font-display text-lg font-bold text-ink">₹{order.total_amount}</span>
         {isManual ? (
-          <button
-            type="button"
-            onClick={togglePaid}
-            disabled={payBusy}
-            className={`rounded-full px-2.5 py-1 text-xs font-bold uppercase tracking-wide disabled:opacity-50 ${
-              paid ? 'bg-green-soft text-green-dark' : 'bg-gold/15 text-gold'
-            }`}
-          >
-            {paid ? 'Paid' : 'Mark paid'}
+          <button type="button" onClick={togglePaid} disabled={payBusy} className="disabled:opacity-50">
+            {order.payment_status === 'pending' ? (
+              <span className="rounded-full bg-gold/15 px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-gold">Mark paid</span>
+            ) : (
+              <PayPill status={order.payment_status} balance={balanceOf(order)} />
+            )}
           </button>
         ) : (
           <Badge tone={paid ? 'green' : 'gold'}>{paid ? 'paid' : order.payment_status}</Badge>
@@ -102,7 +104,16 @@ export default function OrderRow({ order }: { order: Order }) {
         </button>
       </div>
 
-      {showBill && <BillModal order={{ ...order, payment_status: paid ? 'paid' : order.payment_status }} onClose={() => setShowBill(false)} />}
+      {showBill && <BillModal order={order} onClose={() => setShowBill(false)} />}
+      {paying && (
+        <RecordPaymentModal
+          customer={{ user_id: order.user_id, name: order.user_snapshot.name }}
+          balance={balanceOf(order)}
+          orderIds={[order.id]}
+          onClose={() => setPaying(false)}
+          onDone={() => onChanged?.()}
+        />
+      )}
     </div>
   )
 }

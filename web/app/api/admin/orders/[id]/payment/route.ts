@@ -2,12 +2,16 @@ import { NextRequest } from 'next/server'
 import { getDb } from '@/lib/db'
 import { getCurrentAdmin } from '@/lib/auth'
 import { success, fail } from '@/lib/apiResponse'
-import { nowIST } from '@/lib/datetime'
-import { parseAmount } from '@/lib/adminValidation'
+import { nowIST, todayISTDate } from '@/lib/datetime'
+import { isValidDate, parseAmount } from '@/lib/adminValidation'
+import { isPaymentMethod } from '@/lib/payments'
+import { clearOrderPayments, PaymentError, paymentFieldsAfterTotalChange, payOrderInFull } from '@/lib/paymentsServer'
 import { OrderDoc } from '@/types/db'
 
-// PATCH /api/admin/orders/:id/payment  { paid: boolean, amount?: number }
-// Marks a manually-logged order paid/unpaid and optionally corrects its amount.
+// PATCH /api/admin/orders/:id/payment
+//   { paid: true,  method?, date?, note?, amount? }  pay off the remaining balance
+//   { paid: false }                                  remove every payment on the order
+// `amount` (optional) corrects the order's line total first.
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await getCurrentAdmin()
   if (!admin) return fail('Unauthorized', 403)
@@ -15,17 +19,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const { id } = await params
   const body = await req.json().catch(() => null)
   if (!body || typeof body.paid !== 'boolean') return fail('paid (boolean) is required', 400)
+  const method = body.method ?? 'cash'
+  if (!isPaymentMethod(method)) return fail('method must be upi, cash, bank or other', 400)
+  const date = body.date ?? todayISTDate()
+  if (!isValidDate(date)) return fail('Invalid date', 400)
+  if (date > todayISTDate()) return fail('Payment date cannot be in the future', 400)
 
   const db = await getDb()
-  const order = await db.collection<OrderDoc>('orders').findOne({ _id: id })
+  const col = db.collection<OrderDoc>('orders')
+  let order = await col.findOne({ _id: id })
   if (!order) return fail('Order not found', 404)
   if (order.source !== 'manual') return fail('Only manually-logged orders can be updated here', 400)
-
-  const now = nowIST()
-  const set: Record<string, unknown> = {
-    payment_status: body.paid ? 'paid' : 'pending',
-    updated_at: now,
-  }
 
   if (body.amount !== undefined) {
     // `amount` here is the new line total; keep the recorded quantity.
@@ -33,16 +37,33 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (amt === null || amt <= 0) return fail('A positive amount is required', 400)
     const name = order.items[0]?.name ?? 'Meal'
     const qty = order.items[0]?.quantity ?? 1
-    set.total_amount = amt
-    set.subtotal = amt
-    set.items = [{ menu_item_id: '', name, price: qty > 0 ? amt / qty : amt, quantity: qty, subtotal: amt }]
+    const pay = paymentFieldsAfterTotalChange(order, amt)
+    await col.updateOne(
+      { _id: id },
+      {
+        $set: {
+          total_amount: amt,
+          subtotal: amt,
+          items: [{ menu_item_id: '', name, price: qty > 0 ? amt / qty : amt, quantity: qty, subtotal: amt }],
+          updated_at: nowIST(),
+          ...pay.set,
+        },
+        ...(Object.keys(pay.unset).length ? { $unset: pay.unset } : {}),
+      }
+    )
+    order = (await col.findOne({ _id: id }))!
   }
 
-  if (body.paid) {
-    set.paid_at = now
-    await db.collection<OrderDoc>('orders').updateOne({ _id: id }, { $set: set })
-  } else {
-    await db.collection<OrderDoc>('orders').updateOne({ _id: id }, { $set: set, $unset: { paid_at: '' } })
+  if (!body.paid) {
+    await clearOrderPayments(db, id)
+    return success('Payment removed', { id, paid: false })
   }
-  return success('Payment updated', { id, paid: body.paid })
+
+  try {
+    await payOrderInFull(db, order, method, date, typeof body.note === 'string' ? body.note.trim() || undefined : undefined)
+  } catch (e) {
+    if (e instanceof PaymentError) return fail(e.message, 400)
+    throw e
+  }
+  return success('Payment recorded', { id, paid: true })
 }

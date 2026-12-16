@@ -34,10 +34,10 @@ export async function GET(req: NextRequest) {
     }
   }
   if (payment === 'paid') filter.payment_status = 'paid'
-  else if (payment === 'unpaid') filter.payment_status = 'pending'
+  else if (payment === 'unpaid') filter.payment_status = { $in: ['pending', 'partial'] }
   else if (payment === 'owed') {
     // Unpaid AND past service date (not future).
-    filter.payment_status = 'pending'
+    filter.payment_status = { $in: ['pending', 'partial'] }
     filter.created_at = { ...(filter.created_at as object), $lte: istDayRange(todayISTDate()).end }
   }
   // Legacy website orders predate the `source` field — treat missing as 'online'.
