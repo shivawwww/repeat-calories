@@ -6,6 +6,7 @@ import { nowIST } from '@/lib/datetime'
 import { parseExpenseInput } from '@/lib/expenseInput'
 import { deleteReceipt } from '@/lib/expenseReceipts'
 import { ExpenseDoc } from '@/types/db'
+import { syncExpenseStock } from '@/lib/inventoryServer'
 
 // PATCH /api/admin/expenses/:id — any subset of the add fields; null/'' clears an
 // optional field. Marking a supplier bill paid: { payment_status:'paid', payment_method, paid_date }.
@@ -37,7 +38,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (receiptChanged && current.receipt_id && current.receipt_id !== parsed.set.receipt_id) {
     await deleteReceipt(current.receipt_id)
   }
-  return success('Expense updated', { id })
+  const stock = await syncExpenseStock(db, await col.findOne({ _id: id }), id)
+  return success('Expense updated', { id, stock })
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -49,5 +51,6 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   const doc = await db.collection<ExpenseDoc>('expenses').findOneAndDelete({ _id: id })
   if (!doc) return fail('Expense not found', 404)
   await deleteReceipt(doc.receipt_id)
+  await syncExpenseStock(db, null, id)
   return success('Expense deleted', { id })
 }

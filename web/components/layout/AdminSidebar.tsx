@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
-import { IconBell, IconCalculator, IconChart, IconGrid, IconLogout, IconMenu, IconReceipt, IconUserPlus, IconUsers } from '@/components/ui/icons'
+import { IconBell, IconBox, IconCalculator, IconChart, IconGrid, IconLogout, IconMenu, IconReceipt, IconUserPlus, IconUsers } from '@/components/ui/icons'
 import Logo from '@/components/ui/Logo'
 
 const LINKS = [
@@ -12,6 +12,7 @@ const LINKS = [
   { href: '/admin/customers', label: 'Customers', icon: IconUserPlus },
   { href: '/admin/menu', label: 'Menu', icon: IconMenu },
   { href: '/admin/costing', label: 'Costing', icon: IconCalculator },
+  { href: '/admin/inventory', label: 'Inventory', icon: IconBox },
   { href: '/admin/users', label: 'Users', icon: IconUsers },
   { href: '/admin/analytics', label: 'Analytics', icon: IconChart },
   { href: '/admin/notifications', label: 'Notifications', icon: IconBell },

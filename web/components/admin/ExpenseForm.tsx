@@ -149,9 +149,12 @@ export default function ExpenseForm({
 
     setBusy(true)
     try {
-      if (initial) await api.patch(`/api/admin/expenses/${initial.id}`, body)
-      else await api.post('/api/admin/expenses/add', body)
-      show(initial ? 'Expense updated' : 'Expense added', 'success')
+      type Saved = { stock?: { ingredient: string; quantity: number; unit: string } | null }
+      const { obj } = initial
+        ? await api.patch<Saved>(`/api/admin/expenses/${initial.id}`, body)
+        : await api.post<Saved>('/api/admin/expenses/add', body)
+      const stockNote = obj?.stock ? ` · ${obj.stock.quantity} ${obj.stock.unit} in ${obj.stock.ingredient} stock` : ''
+      show(`${initial ? 'Expense updated' : 'Expense added'}${stockNote}`, 'success')
       invalidateExpenseSuggestions()
       if (!initial) {
         setItem('')

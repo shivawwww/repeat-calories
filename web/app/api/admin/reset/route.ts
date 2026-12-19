@@ -18,10 +18,12 @@ export async function POST(req: NextRequest) {
   }
 
   const db = await getDb()
-  const [orders, expenses, , carts, walkins, counters] = await Promise.all([
+  const [orders, expenses, , , , carts, walkins, counters] = await Promise.all([
     db.collection('orders').deleteMany({}),
     db.collection('expenses').deleteMany({}),
     db.collection('expense_receipts').deleteMany({}),
+    db.collection('stock_movements').deleteMany({}),
+    db.collection('productions').deleteMany({}),
     db.collection('carts').deleteMany({}),
     db.collection('users').deleteMany({ is_walkin: true }),
     db.collection('counters').deleteMany({}),

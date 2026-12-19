@@ -23,6 +23,7 @@ interface Summary {
   total_expenses: number
   paid_expenses: number
   supplier_dues: number
+  low_stock: string[]
   net: number
   total_orders: number
 }
@@ -76,6 +77,18 @@ export default function AdminDashboardPage() {
   return (
     <div>
       <h1 className="font-display text-3xl font-semibold text-ink">Dashboard</h1>
+
+      {(summary?.low_stock?.length ?? 0) > 0 && (
+        <Link
+          href="/admin/inventory"
+          className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-red/30 bg-red-soft/50 px-4 py-3 text-sm"
+        >
+          <span className="text-red">
+            <b>Low stock:</b> {summary!.low_stock.join(', ')}
+          </span>
+          <span className="shrink-0 text-xs font-bold uppercase tracking-wide text-red">Inventory →</span>
+        </Link>
+      )}
 
       <div className="mt-6 flex items-center gap-2">
         <h2 className="font-display text-lg font-semibold text-ink">Overview</h2>

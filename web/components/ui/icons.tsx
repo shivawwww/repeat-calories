@@ -195,3 +195,12 @@ export function IconCalculator({ className = 'h-5 w-5' }: IconProps) {
     </svg>
   )
 }
+
+export function IconBox({ className = 'h-5 w-5' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={`${base} ${className}`} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M21 8 12 3 3 8v8l9 5 9-5V8z" />
+      <path d="M3 8l9 5 9-5M12 13v8" />
+    </svg>
+  )
+}

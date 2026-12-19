@@ -6,6 +6,7 @@ import { success, fail } from '@/lib/apiResponse'
 import { nowIST, todayISTDate } from '@/lib/datetime'
 import { parseIngredient } from '@/lib/costingInput'
 import { IngredientDoc } from '@/types/db'
+import { resyncAllPurchases } from '@/lib/inventoryServer'
 
 // POST /api/admin/costing/ingredients { name, unit, cost_per_unit, aliases? }
 export async function POST(req: NextRequest) {
@@ -34,5 +35,6 @@ export async function POST(req: NextRequest) {
     updated_at: now,
   }
   await col.insertOne(doc)
+  await resyncAllPurchases(db) // past purchases of this item now count as stock
   return success('Ingredient added', doc, { status: 201 })
 }

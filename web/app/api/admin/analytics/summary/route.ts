@@ -3,7 +3,9 @@ import { getCurrentAdmin } from '@/lib/auth'
 import { success, fail } from '@/lib/apiResponse'
 import { istDayRange, todayISTDate } from '@/lib/datetime'
 import { balanceOf, entriesOf, paidOf, round2 } from '@/lib/payments'
-import { ExpenseDoc, OrderDoc } from '@/types/db'
+import { ExpenseDoc, IngredientDoc, OrderDoc } from '@/types/db'
+import { stockLevels } from '@/lib/inventory'
+import { allMovements } from '@/lib/inventoryServer'
 
 // All-time dashboard figures. Computed in JS (not $group) because partial
 // payments and pre-tracking paid orders need lib/payments.ts' rules; the order
@@ -16,7 +18,7 @@ export async function GET() {
   const today = todayISTDate()
   const todayEnd = istDayRange(today).end
 
-  const [orders, expenseRows] = await Promise.all([
+  const [orders, expenseRows, ingredients, movs] = await Promise.all([
     db
       .collection<OrderDoc>('orders')
       .find(
@@ -37,7 +39,11 @@ export async function GET() {
         },
       ])
       .toArray(),
+    db.collection<IngredientDoc>('ingredients').find({ reorder_level: { $gt: 0 } }, { projection: { name: 1, reorder_level: 1 } }).toArray(),
+    allMovements(db),
   ])
+  const stock = stockLevels(movs)
+  const low_stock = ingredients.filter((i) => stock.has(i._id) && stock.get(i._id)! <= (i.reorder_level ?? 0)).map((i) => i.name)
 
   let order_value = 0
   let collected = 0
@@ -67,5 +73,6 @@ export async function GET() {
     supplier_dues,
     net: round2(collected - paid_expenses),
     total_orders: orders.length,
+    low_stock,
   })
 }

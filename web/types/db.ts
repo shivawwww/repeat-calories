@@ -228,6 +228,8 @@ export interface IngredientDoc {
   // Expense item names that are this ingredient (for "latest purchase rate").
   aliases: string[]
   cost_history: CostHistoryEntry[]
+  // Warn when stock falls to/below this (ingredient units). 0/missing = no alert.
+  reorder_level?: number
   created_at: string
   updated_at: string
 }
@@ -267,6 +269,37 @@ export interface MealPlanSettingsDoc {
   _id: 'meal_plan'
   lunch: Record<'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat', string | null>
   dinner: Record<'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat', string | null>
+  updated_at: string
+}
+
+// ---- Inventory ----
+export type StockMovementType = 'opening' | 'purchase' | 'usage' | 'wastage' | 'adjustment'
+
+// One change to an ingredient's stock. `quantity` is signed and always in the
+// ingredient's own unit (+ in, − out). cost_per_unit is frozen at the time so
+// food-cost reports don't change when rates change later.
+export interface StockMovementDoc {
+  _id: string
+  ingredient_id: string
+  type: StockMovementType
+  quantity: number
+  date: string // 'YYYY-MM-DD' IST
+  cost_per_unit: number
+  expense_id?: string // purchase created from an expense
+  production_id?: string // usage created by a production record
+  note?: string
+  created_at: string
+}
+
+// A day's cooking: meals made per recipe → ingredients taken out of stock.
+export interface ProductionDoc {
+  _id: string
+  date: string
+  meal: 'lunch' | 'dinner' | 'other'
+  items: { recipe_id: string; meals: number }[]
+  usage: { ingredient_id: string; quantity: number }[] // ingredient units
+  note?: string
+  created_at: string
   updated_at: string
 }
 

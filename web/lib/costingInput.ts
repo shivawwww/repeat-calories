@@ -5,7 +5,7 @@ import { CostUnit, RecipeLineDoc } from '@/types/db'
 const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined)
 
 export function parseIngredient(body: Record<string, unknown>, partial: boolean) {
-  const out: { name?: string; unit?: CostUnit; cost_per_unit?: number; aliases?: string[] } = {}
+  const out: { name?: string; unit?: CostUnit; cost_per_unit?: number; aliases?: string[]; reorder_level?: number } = {}
   if (!partial || 'name' in body) {
     const n = str(body.name, 80)
     if (!n) return { error: 'Ingredient name is required' }
@@ -19,6 +19,11 @@ export function parseIngredient(body: Record<string, unknown>, partial: boolean)
     const c = parseAmount(body.cost_per_unit ?? 0)
     if (c === null) return { error: 'Cost must be 0 or more' }
     out.cost_per_unit = c
+  }
+  if ('reorder_level' in body) {
+    const r = parseAmount(body.reorder_level ?? 0)
+    if (r === null) return { error: 'Low-stock level must be 0 or more' }
+    out.reorder_level = r
   }
   if ('aliases' in body) {
     if (!Array.isArray(body.aliases)) return { error: 'aliases must be a list' }
