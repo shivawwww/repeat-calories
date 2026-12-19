@@ -204,3 +204,31 @@ export function IconBox({ className = 'h-5 w-5' }: IconProps) {
     </svg>
   )
 }
+
+export function IconWallet({ className = 'h-5 w-5' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={`${base} ${className}`} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 7a2 2 0 0 1 2-2h13v4" />
+      <path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z" />
+      <path d="M16 14.5h.01" />
+    </svg>
+  )
+}
+
+export function IconRupee({ className = 'h-5 w-5' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={`${base} ${className}`} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6 4h12M6 9h12M14 4a5 5 0 0 1 0 10H6l8 7" />
+    </svg>
+  )
+}
+
+export function IconCoins({ className = 'h-5 w-5' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={`${base} ${className}`} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+      <ellipse cx="9" cy="6" rx="6" ry="3" />
+      <path d="M3 6v5c0 1.7 2.7 3 6 3s6-1.3 6-3V6" />
+      <path d="M9 14v4c0 1.7 2.7 3 6 3s6-1.3 6-3v-5c0-1.7-2.7-3-6-3" />
+    </svg>
+  )
+}

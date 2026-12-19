@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, withIds } from '@/lib/api'
 import Skeleton from '@/components/ui/Skeleton'
 import { formatIST, todayISTDate } from '@/lib/datetime'
@@ -47,8 +47,8 @@ const PRESET_LABELS: Record<Preset, string> = {
 type GroupBy = 'category' | 'supplier'
 type StatusFilter = 'all' | 'paid' | 'unpaid'
 
-export default function ExpensesReportPanel({ onMutate }: { onMutate?: () => void }) {
-  const [open, setOpen] = useState(false)
+export default function ExpensesReportPanel({ onMutate, defaultOpen = false }: { onMutate?: () => void; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen)
   const [preset, setPreset] = useState<Preset>('last10')
   const [customFrom, setCustomFrom] = useState(() => subDays(todayISTDate(), 30))
   const [customTo, setCustomTo] = useState(() => todayISTDate())
@@ -90,6 +90,12 @@ export default function ExpensesReportPanel({ onMutate }: { onMutate?: () => voi
       setLoading(false)
     }
   }
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- open-by-default pages load on mount
+    if (defaultOpen) fetchReport()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   function handleToggle() {
     const next = !open

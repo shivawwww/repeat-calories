@@ -44,8 +44,10 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   const { id } = await params
   const db = await getDb()
   const plan = await db.collection<MealPlanSettingsDoc>('settings').findOne({ _id: 'meal_plan' })
-  const inPlan = plan && [...Object.values(plan.lunch ?? {}), ...Object.values(plan.dinner ?? {})].includes(id)
-  if (inPlan) return fail('This recipe is on the weekly menu — change the menu first', 400)
+  const inPlan =
+    plan &&
+    [plan.lunch, plan.dinner, plan.lunch_custom, plan.dinner_custom].some((m) => Object.values(m ?? {}).includes(id))
+  if (inPlan) return fail('This menu is used on the daily menu in Costing — change that first', 400)
 
   const col = db.collection<RecipeDoc>('recipes')
   const r = await col.findOne({ _id: id })

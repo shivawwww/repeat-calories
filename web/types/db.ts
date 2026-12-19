@@ -269,6 +269,9 @@ export interface MealPlanSettingsDoc {
   _id: 'meal_plan'
   lunch: Record<'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat', string | null>
   dinner: Record<'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat', string | null>
+  // Recipe that custom orders are costed with; missing/null = same as that day's menu.
+  lunch_custom?: Record<'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat', string | null>
+  dinner_custom?: Record<'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat', string | null>
   updated_at: string
 }
 

@@ -30,7 +30,12 @@ export async function GET() {
   return success('Costing fetched', {
     ingredients: ingredients.map((i) => ({ ...i, latest_purchase: latestPurchaseRate(i, purchases) })),
     recipes,
-    meal_plan: { lunch: plan?.lunch ?? NO_DAYS, dinner: plan?.dinner ?? NO_DAYS },
+    meal_plan: {
+      lunch: plan?.lunch ?? NO_DAYS,
+      dinner: plan?.dinner ?? NO_DAYS,
+      lunch_custom: plan?.lunch_custom ?? NO_DAYS,
+      dinner_custom: plan?.dinner_custom ?? NO_DAYS,
+    },
     pricing: { lunch: pricing?.lunch ?? ZERO_DAYS, dinner: pricing?.dinner ?? ZERO_DAYS },
     menu_items: menu.map((m) => ({ id: m._id, name: m.name, price: m.price })),
   })

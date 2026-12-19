@@ -3,18 +3,21 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
-import { IconBell, IconBox, IconCalculator, IconChart, IconGrid, IconLogout, IconMenu, IconReceipt, IconUserPlus, IconUsers } from '@/components/ui/icons'
+import { IconBell, IconBox, IconCalculator, IconCoins, IconRupee, IconWallet, IconChart, IconGrid, IconLogout, IconMenu, IconReceipt, IconUserPlus, IconUsers } from '@/components/ui/icons'
 import Logo from '@/components/ui/Logo'
 
 const LINKS = [
   { href: '/admin/dashboard', label: 'Dashboard', icon: IconGrid },
+  { href: '/admin/inventory', label: 'Inventory', icon: IconBox },
+  { href: '/admin/costing', label: 'Costing', icon: IconCalculator },
+  { href: '/admin/analytics', label: 'Analytics', icon: IconChart },
+  { href: '/admin/revenue', label: 'Orders & Revenue', icon: IconRupee },
+  { href: '/admin/collections', label: 'Collections', icon: IconWallet },
+  { href: '/admin/expenses', label: 'Expenses', icon: IconCoins },
   { href: '/admin/orders', label: 'Orders', icon: IconReceipt },
   { href: '/admin/customers', label: 'Customers', icon: IconUserPlus },
   { href: '/admin/menu', label: 'Menu', icon: IconMenu },
-  { href: '/admin/costing', label: 'Costing', icon: IconCalculator },
-  { href: '/admin/inventory', label: 'Inventory', icon: IconBox },
   { href: '/admin/users', label: 'Users', icon: IconUsers },
-  { href: '/admin/analytics', label: 'Analytics', icon: IconChart },
   { href: '/admin/notifications', label: 'Notifications', icon: IconBell },
 ]
 
@@ -30,7 +33,7 @@ export default function AdminSidebar() {
           <span className="font-display text-sm font-bold uppercase tracking-wide text-cream-soft">Admin</span>
         </Link>
 
-        <nav className="mt-8 flex flex-1 flex-col gap-1">
+        <nav className="mt-6 flex flex-1 flex-col gap-0.5 overflow-y-auto">
           {LINKS.map(({ href, label, icon: Icon }) => {
             const active = pathname.startsWith(href)
             return (

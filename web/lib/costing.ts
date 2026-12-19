@@ -223,3 +223,32 @@ export const STARTER_RECIPES: { name: string; notes?: string; lines: { key: stri
     notes: 'Sheet says "eggs + whites, ~45 g protein" — set how many eggs you use.',
   },
 ]
+
+// ---- Which recipe an order is costed with ----
+
+type DayMap = Partial<Record<'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat', string | null>>
+export interface PlanLike {
+  lunch?: DayMap
+  dinner?: DayMap
+  lunch_custom?: DayMap
+  dinner_custom?: DayMap
+}
+const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
+const dayOf = (date: string) => DAY_KEYS[new Date(date + 'T00:00:00Z').getUTCDay()]
+
+// The weekly-menu recipe for a meal on a date. Custom orders use the day's
+// custom recipe when one is set, otherwise the day's menu.
+export function planRecipeId(
+  plan: PlanLike | null | undefined,
+  meal: 'lunch' | 'dinner',
+  variant: string | undefined,
+  date: string
+): string | null {
+  if (!plan) return null
+  const d = dayOf(date)
+  if (variant === 'custom') {
+    const c = (meal === 'lunch' ? plan.lunch_custom : plan.dinner_custom)?.[d]
+    if (c) return c
+  }
+  return plan[meal]?.[d] ?? null
+}

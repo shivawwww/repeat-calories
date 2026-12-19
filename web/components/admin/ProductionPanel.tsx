@@ -15,6 +15,7 @@ interface ProdData {
   date: string
   counts: Record<'lunch' | 'dinner', { standard: number; custom: number }>
   planned: Record<'lunch' | 'dinner', string | null>
+  planned_custom: Record<'lunch' | 'dinner', string | null>
   recipes: { id: string; name: string; lines: { ingredient_id: string; quantity: number; unit: CostUnit }[] }[]
   ingredients: { id: string; name: string; unit: CostUnit; cost_per_unit: number }[]
   productions: (Production & { _id: string })[]
@@ -53,7 +54,18 @@ export default function ProductionPanel({ onSaved }: { onSaved: () => void }) {
         }
       } else if (m !== 'other' && obj.planned[m]) {
         const c = obj.counts[m]
-        next[m] = { items: [{ recipe_id: obj.planned[m]!, meals: String(c.standard + c.custom) }], overrides: {}, adjust: false }
+        const customRecipe = obj.planned_custom?.[m]
+        next[m] = {
+          items:
+            customRecipe && customRecipe !== obj.planned[m] && c.custom > 0
+              ? [
+                  { recipe_id: obj.planned[m]!, meals: String(c.standard) },
+                  { recipe_id: customRecipe, meals: String(c.custom) },
+                ]
+              : [{ recipe_id: obj.planned[m]!, meals: String(c.standard + c.custom) }],
+          overrides: {},
+          adjust: false,
+        }
       } else {
         next[m] = { items: [], overrides: {}, adjust: false }
       }
@@ -123,7 +135,7 @@ export default function ProductionPanel({ onSaved }: { onSaved: () => void }) {
     <div className="mt-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-xl text-xs text-ink-soft">
-          Record what was cooked. Meals are pre-filled from that day&apos;s orders using the weekly menu&apos;s recipe; saving takes the
+          Record what was cooked. Meals are pre-filled from that day&apos;s orders using that day&apos;s menu in Costing; saving takes the
           ingredients out of stock. Saving again for the same day and meal replaces the earlier entry.
         </p>
         <input type="date" value={date} max={todayISTDate()} onChange={(e) => setDate(e.target.value)} className={field} />
@@ -150,7 +162,7 @@ export default function ProductionPanel({ onSaved }: { onSaved: () => void }) {
                 <p className="mt-0.5 text-xs text-ink-soft">
                   Orders: {data.counts[m].standard} standard
                   {data.counts[m].custom ? ` + ${data.counts[m].custom} custom` : ''}
-                  {!data.planned[m] && ' · no recipe on the weekly menu'}
+                  {!data.planned[m] && ' · no menu set for this day in Costing'}
                 </p>
               )}
 

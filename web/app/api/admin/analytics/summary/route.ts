@@ -28,13 +28,14 @@ export async function GET() {
       .toArray(),
     db
       .collection<ExpenseDoc>('expenses')
-      .aggregate<{ total: number; unpaid: number }>([
+      .aggregate<{ total: number; unpaid: number; today: number }>([
         {
           $group: {
             _id: null,
             total: { $sum: '$amount' },
             // Missing payment_status = logged before supplier tracking = paid.
             unpaid: { $sum: { $cond: [{ $eq: ['$payment_status', 'unpaid'] }, '$amount', 0] } },
+            today: { $sum: { $cond: [{ $eq: ['$date', today] }, '$amount', 0] } },
           },
         },
       ])
@@ -49,6 +50,9 @@ export async function GET() {
   let collected = 0
   let outstanding = 0
   let today_received = 0
+  let today_order_value = 0
+  let today_orders = 0
+  const { start: todayStart } = istDayRange(today)
   for (const o of orders) {
     const billable = o.status !== 'cancelled' && ['paid', 'pending', 'partial'].includes(o.payment_status)
     if (!billable) continue
@@ -56,6 +60,10 @@ export async function GET() {
     collected += paidOf(o)
     if (o.created_at <= todayEnd) outstanding += balanceOf(o)
     for (const e of entriesOf(o)) if (e.date === today) today_received += e.amount
+    if (o.created_at >= todayStart && o.created_at <= todayEnd) {
+      today_order_value += o.total_amount
+      today_orders += 1
+    }
   }
 
   const total_expenses = round2(expenseRows[0]?.total ?? 0)
@@ -67,6 +75,9 @@ export async function GET() {
     order_value: round2(order_value),
     total_revenue: round2(collected),
     today_received: round2(today_received),
+    today_order_value: round2(today_order_value),
+    today_orders,
+    today_expenses: round2(expenseRows[0]?.today ?? 0),
     total_unpaid: round2(outstanding),
     total_expenses,
     paid_expenses,

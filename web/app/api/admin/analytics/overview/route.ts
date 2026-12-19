@@ -3,13 +3,13 @@ import { getDb } from '@/lib/db'
 import { getCurrentAdmin } from '@/lib/auth'
 import { success, fail } from '@/lib/apiResponse'
 import { isValidDate } from '@/lib/adminValidation'
-import { istDayRange, weekdayKey } from '@/lib/datetime'
+import { istDayRange } from '@/lib/datetime'
 import { entriesOf, paidOf, round2 } from '@/lib/payments'
-import { costOn } from '@/lib/costing'
+import { costOn, planRecipeId } from '@/lib/costing'
 import { isExpensePaid } from '@/lib/expenses'
 import { periodReport } from '@/lib/inventory'
 import { allMovements } from '@/lib/inventoryServer'
-import { ExpenseDoc, IngredientDoc, MealPlanSettingsDoc, OrderDoc, ProductionDoc, RecipeDoc } from '@/types/db'
+import { ExpenseDoc, MealPlanSettingsDoc, OrderDoc, ProductionDoc, RecipeDoc } from '@/types/db'
 
 // GET /api/admin/analytics/overview?from=YYYY-MM-DD&to=YYYY-MM-DD
 // Everything the Analytics page / dashboard charts need for one period, plus
@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
   const bucket: Bucket = span <= 45 ? 'day' : span <= 200 ? 'week' : 'month'
 
   const db = await getDb()
-  const [orders, expenses, recipes, plan, ingredients, movements, productions, paidOrders] = await Promise.all([
+  const [orders, expenses, recipes, plan, movements, productions, paidOrders] = await Promise.all([
     db
       .collection<OrderDoc>('orders')
       .find({ created_at: { $gte: istDayRange(prevFrom).start, $lte: istDayRange(to).end } })
@@ -78,7 +78,6 @@ export async function GET(req: NextRequest) {
     db.collection<ExpenseDoc>('expenses').find({ date: { $gte: prevFrom, $lte: to } }).toArray(),
     db.collection<RecipeDoc>('recipes').find({}).toArray(),
     db.collection<MealPlanSettingsDoc>('settings').findOne({ _id: 'meal_plan' }),
-    db.collection<IngredientDoc>('ingredients').find({}).toArray(),
     allMovements(db),
     db.collection<ProductionDoc>('productions').find({ date: { $gte: prevFrom, $lte: to } }, { projection: { date: 1, items: 1 } }).toArray(),
     // Payments can land in the period for orders served earlier.
@@ -92,10 +91,10 @@ export async function GET(req: NextRequest) {
   ])
 
   const recipeMap = new Map(recipes.map((r) => [r._id, r]))
-  // Recipe for an order: the weekly menu's lunch/dinner on its weekday.
+  // Recipe for an order: the day's menu (or the day's custom recipe for custom orders).
   const recipeFor = (o: OrderDoc) => {
-    if (!o.meal_type || !plan) return undefined
-    const id = plan[o.meal_type]?.[weekdayKey(o.created_at.slice(0, 10))]
+    if (!o.meal_type) return undefined
+    const id = planRecipeId(plan, o.meal_type, o.meal_variant, o.created_at.slice(0, 10))
     return id ? recipeMap.get(id) : undefined
   }
 
@@ -218,25 +217,6 @@ export async function GET(req: NextRequest) {
     topCustomers.set(o.user_id, c)
   }
 
-  // ---- Ingredient cost changes over the period ----
-  const ingredientTrend = ingredients
-    .map((i) => {
-      const h = [...(i.cost_history ?? [])].sort((a, b) => (a.from < b.from ? -1 : 1))
-      const atStart = [...h].reverse().find((x) => x.from <= from)?.cost_per_unit
-      const atEnd = [...h].reverse().find((x) => x.from <= to)?.cost_per_unit
-      const changes = h.filter((x) => x.from > from && x.from <= to).length
-      return {
-        name: i.name,
-        unit: i.unit,
-        start: atStart ?? null,
-        end: atEnd ?? null,
-        change_pct: atStart && atEnd ? round2(((atEnd - atStart) / atStart) * 100) : null,
-        changes,
-      }
-    })
-    .filter((x) => x.end !== null)
-    .sort((a, b) => Math.abs(b.change_pct ?? 0) - Math.abs(a.change_pct ?? 0))
-
   return success('Analytics overview', {
     range: { from, to, prev_from: prevFrom, prev_to: prevTo, bucket },
     current: kpis(from, to),
@@ -264,6 +244,5 @@ export async function GET(req: NextRequest) {
       .map((c) => ({ ...c, value: round2(c.value), paid: round2(c.paid) }))
       .sort((a, b) => b.orders - a.orders || b.value - a.value)
       .slice(0, 10),
-    ingredient_costs: ingredientTrend.slice(0, 12),
   })
 }

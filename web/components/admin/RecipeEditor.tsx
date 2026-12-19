@@ -83,7 +83,7 @@ export default function RecipeEditor({
   function addLine() {
     const used = new Set(d.lines.map((l) => l.ingredient_id))
     const ing = ingredients.find((i) => !used.has(i.id)) ?? ingredients[0]
-    if (!ing) return setError('Add ingredients first (Ingredients tab)')
+    if (!ing) return setError('Add ingredients first in Inventory → Prices')
     const unit = ing.unit === 'kg' ? 'g' : ing.unit === 'L' ? 'ml' : ing.unit
     setD((x) => ({ ...x, lines: [...x.lines, { ingredient_id: ing.id, quantity: '', unit }] }))
   }
@@ -91,17 +91,17 @@ export default function RecipeEditor({
   async function save(e: React.FormEvent) {
     e.preventDefault()
     setError('')
-    if (!d.name.trim()) return setError('Give the recipe a name')
+    if (!d.name.trim()) return setError('Give the menu a name')
     setBusy(true)
     try {
       const body = { name: d.name.trim(), ...asRecipe, menu_item_id: d.menu_item_id || null, notes: d.notes.trim() || null }
       if (recipe) await api.patch(`/api/admin/costing/recipes/${recipe.id}`, body)
       else await api.post('/api/admin/costing/recipes', body)
-      show(recipe ? 'Recipe saved' : 'Recipe added', 'success')
+      show(recipe ? 'Menu saved' : 'Menu added', 'success')
       onSaved()
       onClose()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not save recipe')
+      setError(err instanceof ApiError ? err.message : 'Could not save menu')
     } finally {
       setBusy(false)
     }
@@ -123,7 +123,7 @@ export default function RecipeEditor({
   const history = [...(recipe?.cost_history ?? [])].reverse()
 
   return (
-    <Modal open onClose={onClose} title={recipe ? 'Edit recipe' : 'New recipe'}>
+    <Modal open onClose={onClose} title={recipe ? 'Edit menu' : 'New menu'}>
       <form onSubmit={save} className="flex flex-col gap-4">
         <div>
           <label className={label}>Name</label>
@@ -293,11 +293,11 @@ export default function RecipeEditor({
 
         <div className="flex items-center gap-3">
           <Button type="submit" loading={busy}>
-            {recipe ? 'Save recipe' : 'Add recipe'}
+            {recipe ? 'Save menu' : 'Add menu'}
           </Button>
           {recipe && (
             <button type="button" onClick={archive} className="text-xs font-semibold text-ink-soft hover:text-red">
-              Remove recipe
+              Remove menu
             </button>
           )}
         </div>

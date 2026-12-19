@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { api, withIds } from '@/lib/api'
 import { useToast } from '@/components/ui/Toast'
@@ -71,9 +71,17 @@ export async function sendReminder(c: { user_id: string; name: string; mobile: s
   return true
 }
 
-export default function OutstandingPanel({ total, onMutate }: { total: number; onMutate?: () => void }) {
+export default function OutstandingPanel({
+  total = 0,
+  onMutate,
+  defaultOpen = false,
+}: {
+  total?: number
+  onMutate?: () => void
+  defaultOpen?: boolean
+}) {
   const { show } = useToast()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(defaultOpen)
   const [data, setData] = useState<Collections | null>(null)
   const [loading, setLoading] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -104,6 +112,11 @@ export default function OutstandingPanel({ total, onMutate }: { total: number; o
     load()
     onMutate?.()
   }
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- open-by-default pages load on mount
+    if (defaultOpen) load()
+  }, [defaultOpen, load])
 
   function toggle() {
     const next = !open

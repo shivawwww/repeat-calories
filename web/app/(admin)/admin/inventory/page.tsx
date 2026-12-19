@@ -1,7 +1,6 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import Link from 'next/link'
 import { api, ApiError } from '@/lib/api'
 import { useToast } from '@/components/ui/Toast'
 import Skeleton from '@/components/ui/Skeleton'
@@ -12,6 +11,8 @@ import { fmtQty, MOVEMENT_LABEL } from '@/lib/inventory'
 import { downloadCSV, downloadPDF, pdfMoney, Cell } from '@/lib/exportReport'
 import { CostUnit, StockMovement } from '@/types/models'
 import ProductionPanel from '@/components/admin/ProductionPanel'
+import DailyUsagePanel from '@/components/admin/DailyUsagePanel'
+import IngredientPricesPanel from '@/components/admin/IngredientPricesPanel'
 import { DownloadButtons } from '@/components/admin/OrdersReportPanel'
 
 const money = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
@@ -35,7 +36,7 @@ interface InventoryData {
   low_count: number
   recent: (StockMovement & { _id: string })[]
 }
-type Tab = 'stock' | 'production' | 'history' | 'report'
+type Tab = 'stock' | 'usage' | 'prices' | 'production' | 'history' | 'report'
 type Action = { kind: 'opening' | 'count' | 'wastage' | 'level'; item: StockItem }
 
 export default function InventoryPage() {
@@ -90,6 +91,8 @@ export default function InventoryPage() {
         {(
           [
             ['stock', 'Stock'],
+            ['usage', 'Daily usage'],
+            ['prices', 'Prices'],
             ['production', 'Production'],
             ['history', 'History'],
             ['report', 'Report'],
@@ -112,11 +115,11 @@ export default function InventoryPage() {
         <div className="mt-5">
           {data.items.length === 0 ? (
             <p className="rounded-3xl border border-dashed border-cream-deep p-8 text-center text-sm text-ink-soft">
-              No ingredients yet — add them on the{' '}
-              <Link href="/admin/costing" className="text-green underline">
-                Costing
-              </Link>{' '}
-              page.
+              No ingredients yet — add them in the{' '}
+              <button type="button" onClick={() => setTab('prices')} className="text-green underline">
+                Prices
+              </button>{' '}
+              tab.
             </p>
           ) : (
             <>
@@ -184,6 +187,10 @@ export default function InventoryPage() {
           )}
         </div>
       )}
+
+      {tab === 'usage' && <DailyUsagePanel onRecorded={load} />}
+
+      {tab === 'prices' && <IngredientPricesPanel />}
 
       {tab === 'production' && <ProductionPanel onSaved={load} />}
 

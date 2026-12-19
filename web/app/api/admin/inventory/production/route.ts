@@ -43,6 +43,8 @@ export async function GET(req: NextRequest) {
     date,
     counts,
     planned: { lunch: plan?.lunch?.[day] ?? null, dinner: plan?.dinner?.[day] ?? null },
+    // Custom orders' recipe (null = same as the menu).
+    planned_custom: { lunch: plan?.lunch_custom?.[day] ?? null, dinner: plan?.dinner_custom?.[day] ?? null },
     recipes: recipes.map((r) => ({ id: r._id, name: r.name, lines: r.lines })),
     ingredients: ingredients.map((i) => ({ id: i._id, name: i.name, unit: i.unit, cost_per_unit: i.cost_per_unit })),
     productions,

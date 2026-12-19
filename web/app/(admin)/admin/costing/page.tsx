@@ -1,49 +1,45 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
 import { api, withIds, ApiError } from '@/lib/api'
 import { useToast } from '@/components/ui/Toast'
 import Skeleton from '@/components/ui/Skeleton'
 import Button from '@/components/ui/Button'
-import { IconTrash } from '@/components/ui/icons'
-import { formatIST, WeekdayKey } from '@/lib/datetime'
-import { COST_UNITS, recipeCost } from '@/lib/costing'
-import { CostUnit, DayPrices, Ingredient, MealPlanSettings, Recipe } from '@/types/models'
+import { formatIST, todayISTDate, WeekdayKey } from '@/lib/datetime'
+import { recipeCost } from '@/lib/costing'
+import { downloadCSV, Cell } from '@/lib/exportReport'
+import { DayPrices, Ingredient, MealPlanSettings, Recipe } from '@/types/models'
 import RecipeEditor, { MarginPill } from '@/components/admin/RecipeEditor'
+import { DownloadButtons } from '@/components/admin/OrdersReportPanel'
 
 const money = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
-const DAY_LABEL: Record<WeekdayKey, string> = { sun: 'Sun', mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat' }
+const DAY_LABEL: Record<WeekdayKey, string> = { sun: 'Sunday', mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday' }
 const WEEK_ORDER: WeekdayKey[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
 const field = 'rounded-xl border-2 border-cream-deep bg-white px-2.5 py-1.5 text-sm text-ink outline-none focus:border-green'
 
-type IngredientRow = Ingredient & {
-  latest_purchase: { cost_per_unit: number; date: string; description: string; label: string } | null
-}
+type Plan = Required<Pick<MealPlanSettings, 'lunch' | 'dinner' | 'lunch_custom' | 'dinner_custom'>>
 interface CostingData {
-  ingredients: IngredientRow[]
+  ingredients: (Ingredient & { _id?: string })[]
   recipes: Recipe[]
-  meal_plan: Pick<MealPlanSettings, 'lunch' | 'dinner'>
+  meal_plan: Plan
   pricing: { lunch: DayPrices; dinner: DayPrices }
   menu_items: { id: string; name: string; price: number }[]
 }
-
-type Tab = 'recipes' | 'ingredients' | 'menu'
+type Tab = 'daily' | 'days' | 'menus'
 
 export default function CostingPage() {
   const { show } = useToast()
   const [data, setData] = useState<CostingData | null>(null)
-  const [tab, setTab] = useState<Tab>('recipes')
+  const [tab, setTab] = useState<Tab>('daily')
   const [editing, setEditing] = useState<Recipe | 'new' | null>(null)
   const [seeding, setSeeding] = useState(false)
 
   const load = useCallback(async () => {
     try {
-      const { obj } = await api.get<
-        Omit<CostingData, 'ingredients' | 'recipes'> & {
-          ingredients: (IngredientRow & { _id: string })[]
-          recipes: (Recipe & { _id: string })[]
-        }
-      >('/api/admin/costing')
+      const { obj } = await api.get<Omit<CostingData, 'ingredients' | 'recipes'> & { ingredients: (Ingredient & { _id: string })[]; recipes: (Recipe & { _id: string })[] }>(
+        '/api/admin/costing'
+      )
       setData({ ...obj, ingredients: withIds(obj.ingredients), recipes: withIds(obj.recipes) })
     } catch {
       show('Could not load costing', 'error')
@@ -59,8 +55,7 @@ export default function CostingPage() {
     setSeeding(true)
     try {
       const { obj } = await api.post<{ ingredients: number; recipes: number }>('/api/admin/costing/seed')
-      show(`Imported ${obj.recipes} recipes and ${obj.ingredients} ingredients — now set the rates`, 'success')
-      setTab('ingredients')
+      show(`Imported ${obj.recipes} menus — now set ingredient prices in Inventory → Prices`, 'success')
       load()
     } catch (e) {
       show(e instanceof ApiError ? e.message : 'Import failed', 'error')
@@ -80,19 +75,18 @@ export default function CostingPage() {
 
   const ingMap = new Map(data.ingredients.map((i) => [i.id, i]))
   const active = data.recipes.filter((r) => r.is_active)
-  const unpriced = data.ingredients.filter((i) => !(i.cost_per_unit > 0)).length
 
   return (
     <div>
       <h1 className="font-display text-3xl font-semibold text-ink">Costing</h1>
-      <p className="mt-1 text-sm text-ink-soft">What each meal costs to make, and what you keep from its price.</p>
+      <p className="mt-1 text-sm text-ink-soft">What each day&apos;s menu costs to make, its price, and what you keep — including custom orders.</p>
 
-      <div className="mt-5 flex gap-2 border-b border-cream-deep">
+      <div className="mt-5 flex gap-2 overflow-x-auto border-b border-cream-deep">
         {(
           [
-            ['recipes', `Recipes (${active.length})`],
-            ['ingredients', `Ingredients (${data.ingredients.length})`],
-            ['menu', 'Weekly menu'],
+            ['daily', 'Daily menu'],
+            ['days', 'Day by day'],
+            ['menus', `Menus (${active.length})`],
           ] as [Tab, string][]
         ).map(([k, l]) => (
           <button
@@ -104,92 +98,64 @@ export default function CostingPage() {
             }`}
           >
             {l}
-            {k === 'ingredients' && unpriced > 0 && (
-              <span className="ml-1.5 rounded-full bg-gold/20 px-1.5 text-[10px] font-bold text-gold">{unpriced} no rate</span>
-            )}
           </button>
         ))}
       </div>
 
-      {tab === 'recipes' && (
-        <div className="mt-5">
-          {active.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-cream-deep p-8 text-center">
-              <p className="text-sm text-ink-soft">No recipes yet.</p>
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
-                <Button size="sm" loading={seeding} onClick={seed}>
-                  Import 7 meals from the meal-plan sheet
-                </Button>
-                <Button size="sm" variant="secondary" onClick={() => setEditing('new')}>
-                  New recipe
-                </Button>
-              </div>
-              <p className="mt-3 text-xs text-ink-soft">The import adds ingredients and quantities; you then fill in what you pay for each ingredient.</p>
+      {tab === 'daily' &&
+        (active.length === 0 ? (
+          <EmptyMenus seeding={seeding} onSeed={seed} onNew={() => setEditing('new')} />
+        ) : (
+          <DailyMenuTab data={data} ingMap={ingMap} onSaved={load} onEditMenu={(r) => setEditing(r)} />
+        ))}
+
+      {tab === 'days' && <DayByDayTab />}
+
+      {tab === 'menus' &&
+        (active.length === 0 ? (
+          <EmptyMenus seeding={seeding} onSeed={seed} onNew={() => setEditing('new')} />
+        ) : (
+          <div className="mt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-ink-soft">
+                Each menu&apos;s ingredients per meal. Ingredient prices are set in{' '}
+                <Link href="/admin/inventory" className="text-green underline">
+                  Inventory → Prices
+                </Link>
+                .
+              </p>
+              <Button size="sm" onClick={() => setEditing('new')}>
+                New menu
+              </Button>
             </div>
-          ) : (
-            <>
-              <div className="flex justify-end">
-                <Button size="sm" onClick={() => setEditing('new')}>
-                  New recipe
-                </Button>
-              </div>
-              <div className="mt-3 grid gap-3 md:grid-cols-2">
-                {active.map((r) => {
-                  const c = recipeCost(r, ingMap)
-                  return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => setEditing(r)}
-                      className="rounded-3xl border border-cream-deep bg-cream-soft p-4 text-left transition-colors hover:border-green"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="font-display font-semibold text-ink">{r.name}</p>
-                        <MarginPill pct={c.margin_pct} />
-                      </div>
-                      <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
-                        <div>
-                          <p className="text-ink-soft">Cost</p>
-                          <p className="stat-figure text-base font-bold text-ink">{money(c.total_cost)}</p>
-                        </div>
-                        <div>
-                          <p className="text-ink-soft">Price</p>
-                          <p className="stat-figure text-base font-bold text-ink">{c.selling_price ? money(c.selling_price) : '—'}</p>
-                        </div>
-                        <div>
-                          <p className="text-ink-soft">You keep</p>
-                          <p className={`stat-figure text-base font-bold ${c.contribution >= 0 ? 'text-green-dark' : 'text-red'}`}>
-                            {c.selling_price ? money(c.contribution) : '—'}
-                          </p>
-                        </div>
-                      </div>
-                      {c.total_cost > 0 && (
-                        <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-cream-deep/60">
-                          <div className="bg-orange" style={{ width: `${Math.min(100, (c.food_cost / Math.max(c.selling_price, c.total_cost)) * 100)}%` }} />
-                          <div className="bg-gold" style={{ width: `${Math.min(100, (c.extras / Math.max(c.selling_price, c.total_cost)) * 100)}%` }} />
-                        </div>
-                      )}
-                      <p className="mt-2 text-[11px] text-ink-soft">
-                        Food {money(c.food_cost)}
-                        {c.food_cost_pct !== null ? ` (${c.food_cost_pct}%)` : ''} · Packaging/delivery/other {money(c.extras)}
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              {active.map((r) => {
+                const c = recipeCost(r, ingMap)
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setEditing(r)}
+                    className="rounded-3xl border border-cream-deep bg-cream-soft p-4 text-left transition-colors hover:border-green"
+                  >
+                    <p className="font-display font-semibold text-ink">{r.name}</p>
+                    <p className="mt-1 text-xs text-ink-soft">
+                      {r.lines.length} ingredient{r.lines.length === 1 ? '' : 's'} · food {money(c.food_cost)} + packaging/delivery/other {money(c.extras)}
+                    </p>
+                    <p className="mt-2 font-display text-lg font-bold text-ink">
+                      {money(c.total_cost)} <span className="text-xs font-normal text-ink-soft">per meal</span>
+                    </p>
+                    {c.problems > 0 && (
+                      <p className="mt-1 text-[11px] font-semibold text-gold">
+                        ⚠ {c.problems} ingredient{c.problems > 1 ? 's' : ''} not costed yet
                       </p>
-                      {c.problems > 0 && (
-                        <p className="mt-1 text-[11px] font-semibold text-gold">
-                          ⚠ {c.problems} ingredient{c.problems > 1 ? 's' : ''} not costed yet
-                        </p>
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
-      {tab === 'ingredients' && <IngredientsTab rows={data.ingredients} recipes={active} onChanged={load} />}
-
-      {tab === 'menu' && <WeeklyMenuTab data={data} ingMap={ingMap} onSaved={load} />}
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ))}
 
       {editing && (
         <RecipeEditor
@@ -204,180 +170,61 @@ export default function CostingPage() {
   )
 }
 
-function IngredientsTab({ rows, recipes, onChanged }: { rows: IngredientRow[]; recipes: Recipe[]; onChanged: () => void }) {
-  const { show } = useToast()
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
-  const [busyId, setBusyId] = useState<string | null>(null)
-  const [newName, setNewName] = useState('')
-  const [newUnit, setNewUnit] = useState<CostUnit>('kg')
-  const [newCost, setNewCost] = useState('')
-  const [adding, setAdding] = useState(false)
-
-  const usedIn = (id: string) => recipes.filter((r) => r.lines.some((l) => l.ingredient_id === id)).length
-
-  async function patch(i: IngredientRow, body: Record<string, unknown>, msg: string) {
-    setBusyId(i.id)
-    try {
-      const { obj } = await api.patch<{ recipes_updated: number }>(`/api/admin/costing/ingredients/${i.id}`, body)
-      show(obj.recipes_updated ? `${msg} · ${obj.recipes_updated} recipe cost${obj.recipes_updated > 1 ? 's' : ''} updated` : msg, 'success')
-      setDrafts((d) => {
-        const next = { ...d }
-        delete next[i.id]
-        return next
-      })
-      onChanged()
-    } catch (e) {
-      show(e instanceof ApiError ? e.message : 'Could not save', 'error')
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  async function saveCost(i: IngredientRow) {
-    const v = drafts[i.id]
-    if (v === undefined || Number(v) === i.cost_per_unit) return
-    if (!(Number(v) >= 0)) return show('Enter a valid cost', 'error')
-    await patch(i, { cost_per_unit: Number(v) }, `${i.name} updated`)
-  }
-
-  async function editAliases(i: IngredientRow) {
-    const v = prompt(
-      `Expense item names that mean "${i.name}" (comma separated) — used to find its latest purchase rate:`,
-      i.aliases.join(', ')
-    )
-    if (v === null) return
-    await patch(i, { aliases: v.split(',').map((s) => s.trim()).filter(Boolean) }, 'Matching names saved')
-  }
-
-  async function remove(i: IngredientRow) {
-    if (!confirm(`Delete ${i.name}?`)) return
-    try {
-      await api.del(`/api/admin/costing/ingredients/${i.id}`)
-      onChanged()
-    } catch (e) {
-      show(e instanceof ApiError ? e.message : 'Could not delete', 'error')
-    }
-  }
-
-  async function add(e: React.FormEvent) {
-    e.preventDefault()
-    if (!newName.trim()) return
-    setAdding(true)
-    try {
-      await api.post('/api/admin/costing/ingredients', { name: newName.trim(), unit: newUnit, cost_per_unit: Number(newCost) || 0 })
-      setNewName('')
-      setNewCost('')
-      onChanged()
-    } catch (err) {
-      show(err instanceof ApiError ? err.message : 'Could not add', 'error')
-    } finally {
-      setAdding(false)
-    }
-  }
-
+function EmptyMenus({ seeding, onSeed, onNew }: { seeding: boolean; onSeed: () => void; onNew: () => void }) {
   return (
-    <div className="mt-5">
-      <p className="text-xs text-ink-soft">
-        Price each ingredient the way you buy it (e.g. chicken per kg). Recipes can use g/kg, ml/L or pcs/dozen and convert
-        automatically. A rate change applies from today — past costs stay as they were.
-      </p>
-      <div className="mt-3 flex flex-col divide-y divide-cream-deep rounded-3xl border border-cream-deep bg-cream-soft px-4">
-        {rows.length === 0 && <p className="py-8 text-center text-sm text-ink-soft">No ingredients yet.</p>}
-        {rows.map((i) => {
-          const draft = drafts[i.id]
-          const lp = i.latest_purchase
-          const showSuggestion = lp && Math.abs(lp.cost_per_unit - i.cost_per_unit) > 0.005
-          const n = usedIn(i.id)
-          const lastChange = i.cost_history[i.cost_history.length - 1]
-          return (
-            <div key={i.id} className="py-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="font-semibold text-ink">{i.name}</p>
-                  <p className="text-xs text-ink-soft">
-                    {n ? `In ${n} recipe${n > 1 ? 's' : ''}` : 'Not used yet'}
-                    {lastChange ? ` · rate since ${formatIST(lastChange.from, 'DD MMM')}` : ''}
-                    {' · '}
-                    <button type="button" onClick={() => editAliases(i)} className="text-green underline">
-                      {i.aliases.length ? `matches ${i.aliases.length} expense name${i.aliases.length > 1 ? 's' : ''}` : 'match expense names'}
-                    </button>
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm text-ink-soft">₹</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    step="any"
-                    min={0}
-                    value={draft ?? String(i.cost_per_unit || '')}
-                    placeholder="0"
-                    onChange={(e) => setDrafts((d) => ({ ...d, [i.id]: e.target.value }))}
-                    onBlur={() => saveCost(i)}
-                    onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
-                    disabled={busyId === i.id}
-                    className={`${field} w-24 text-right ${!(i.cost_per_unit > 0) && draft === undefined ? 'border-gold/60' : ''}`}
-                  />
-                  <span className="w-14 text-sm text-ink-soft">/ {i.unit}</span>
-                  <button type="button" onClick={() => remove(i)} className="text-ink-soft hover:text-red" aria-label="Delete">
-                    <IconTrash />
-                  </button>
-                </div>
-              </div>
-              {showSuggestion && (
-                <button
-                  type="button"
-                  disabled={busyId === i.id}
-                  onClick={() => patch(i, { cost_per_unit: lp.cost_per_unit, source: 'purchase' }, `${i.name} set from latest purchase`)}
-                  className="mt-1.5 rounded-full bg-green-soft px-2.5 py-1 text-[11px] font-semibold text-green-dark hover:bg-green-soft/70"
-                >
-                  Use latest purchase: {money(lp.cost_per_unit)}/{i.unit} ({lp.label}, {formatIST(lp.date, 'DD MMM')})
-                </button>
-              )}
-            </div>
-          )
-        })}
-      </div>
-
-      <form onSubmit={add} className="mt-4 grid grid-cols-[1fr_auto] gap-2 rounded-3xl border border-cream-deep bg-white/60 p-3 sm:grid-cols-[1fr_auto_auto_auto]">
-        <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="New ingredient, e.g. Olive oil" className={`${field} col-span-2 sm:col-span-1`} />
-        <input type="number" inputMode="decimal" step="any" min={0} value={newCost} onChange={(e) => setNewCost(e.target.value)} placeholder="₹ cost" className={`${field} w-full sm:w-24`} />
-        <select value={newUnit} onChange={(e) => setNewUnit(e.target.value as CostUnit)} className={field}>
-          {COST_UNITS.map((u) => (
-            <option key={u} value={u}>
-              per {u}
-            </option>
-          ))}
-        </select>
-        <Button type="submit" size="sm" loading={adding} className="col-span-2 sm:col-span-1">
-          Add
+    <div className="mt-5 rounded-3xl border border-dashed border-cream-deep p-8 text-center">
+      <p className="text-sm text-ink-soft">No menus yet.</p>
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        <Button size="sm" loading={seeding} onClick={onSeed}>
+          Import 7 meals from the meal-plan sheet
         </Button>
-      </form>
+        <Button size="sm" variant="secondary" onClick={onNew}>
+          New menu
+        </Button>
+      </div>
+      <p className="mt-3 text-xs text-ink-soft">The import adds each menu&apos;s ingredients and quantities; then set ingredient prices in Inventory → Prices.</p>
     </div>
   )
 }
 
-function WeeklyMenuTab({
+// Each weekday: lunch & dinner menu, its price, cost, profit — and custom orders.
+function DailyMenuTab({
   data,
   ingMap,
   onSaved,
+  onEditMenu,
 }: {
   data: CostingData
   ingMap: Map<string, Ingredient>
   onSaved: () => void
+  onEditMenu: (r: Recipe) => void
 }) {
   const { show } = useToast()
-  const [plan, setPlan] = useState(data.meal_plan)
+  const [plan, setPlan] = useState<Plan>(data.meal_plan)
+  const [prices, setPrices] = useState(() => ({
+    lunch: Object.fromEntries(WEEK_ORDER.map((d) => [d, String(data.pricing.lunch[d] || '')])) as Record<WeekdayKey, string>,
+    dinner: Object.fromEntries(WEEK_ORDER.map((d) => [d, String(data.pricing.dinner[d] || '')])) as Record<WeekdayKey, string>,
+  }))
   const [busy, setBusy] = useState(false)
   const active = data.recipes.filter((r) => r.is_active)
   const byId = new Map(active.map((r) => [r.id, r]))
-  const dirty = JSON.stringify(plan) !== JSON.stringify(data.meal_plan)
+
+  const priceNum = (meal: 'lunch' | 'dinner', d: WeekdayKey) => Number(prices[meal][d]) || 0
+  const dirtyPlan = JSON.stringify(plan) !== JSON.stringify(data.meal_plan)
+  const dirtyPrices = WEEK_ORDER.some((d) => priceNum('lunch', d) !== (data.pricing.lunch[d] || 0) || priceNum('dinner', d) !== (data.pricing.dinner[d] || 0))
 
   async function save() {
     setBusy(true)
     try {
-      await api.patch('/api/admin/costing/meal-plan', plan)
-      show('Weekly menu saved', 'success')
+      if (dirtyPrices) {
+        const body = {
+          lunch: Object.fromEntries(WEEK_ORDER.map((d) => [d, priceNum('lunch', d)])),
+          dinner: Object.fromEntries(WEEK_ORDER.map((d) => [d, priceNum('dinner', d)])),
+        }
+        await api.patch('/api/admin/settings/pricing', body)
+      }
+      if (dirtyPlan) await api.patch('/api/admin/costing/meal-plan', plan)
+      show('Daily menu saved', 'success')
       onSaved()
     } catch (e) {
       show(e instanceof ApiError ? e.message : 'Could not save', 'error')
@@ -388,45 +235,92 @@ function WeeklyMenuTab({
 
   return (
     <div className="mt-5">
-      <p className="text-xs text-ink-soft">
-        Which recipe is the <b>Standard</b> lunch and dinner each day. The price is your Standard price for that day (set on the
-        Dashboard), so you can see what each day earns per meal.
+      <p className="max-w-2xl text-xs text-ink-soft">
+        Pick each day&apos;s lunch and dinner menu and its price. Cost is per meal from today&apos;s ingredient prices. Custom orders are
+        costed with the day&apos;s menu unless you pick a different recipe for them. Price 0 = closed.
       </p>
-      <div className="mt-3 grid gap-3 lg:grid-cols-2">
-        {(['lunch', 'dinner'] as const).map((meal) => (
-          <div key={meal} className="rounded-3xl border border-cream-deep bg-cream-soft p-4">
-            <p className="font-display font-semibold capitalize text-ink">{meal}</p>
-            <div className="mt-2 divide-y divide-cream-deep">
-              {WEEK_ORDER.map((day) => {
-                const price = data.pricing[meal][day]
+
+      <div className="mt-4 space-y-3">
+        {WEEK_ORDER.map((day) => (
+          <div key={day} className="rounded-3xl border border-cream-deep bg-cream-soft p-4">
+            <p className="font-display font-semibold text-ink">{DAY_LABEL[day]}</p>
+            <div className="mt-2 grid gap-3 lg:grid-cols-2">
+              {(['lunch', 'dinner'] as const).map((meal) => {
+                const price = priceNum(meal, day)
                 const r = plan[meal][day] ? byId.get(plan[meal][day]!) : undefined
                 const c = r ? recipeCost(r, ingMap, price) : null
+                const customKey = `${meal}_custom` as const
+                const cr = plan[customKey][day] ? byId.get(plan[customKey][day]!) : undefined
+                const cc = cr ? recipeCost(cr, ingMap) : null
                 return (
-                  <div key={day} className="grid grid-cols-[2.5rem_1fr] items-center gap-2 py-2 sm:grid-cols-[2.5rem_1fr_auto]">
-                    <span className="text-sm font-semibold text-ink">{DAY_LABEL[day]}</span>
-                    <select
-                      value={plan[meal][day] ?? ''}
-                      onChange={(e) => setPlan((p) => ({ ...p, [meal]: { ...p[meal], [day]: e.target.value || null } }))}
-                      className={`${field} w-full`}
-                      disabled={price === 0 && !plan[meal][day]}
-                    >
-                      <option value="">{price === 0 ? 'Closed' : '— pick recipe —'}</option>
-                      {active.map((x) => (
-                        <option key={x.id} value={x.id}>
-                          {x.name}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="col-span-2 flex items-center justify-end gap-2 text-xs sm:col-span-1">
-                      {price > 0 && <span className="text-ink-soft">{money(price)}</span>}
-                      {c && price > 0 && (
-                        <>
-                          <span className={`stat-figure font-semibold ${c.contribution >= 0 ? 'text-green-dark' : 'text-red'}`}>
-                            keep {money(c.contribution)}
-                          </span>
-                          <MarginPill pct={c.margin_pct} />
-                        </>
-                      )}
+                  <div key={meal} className="rounded-2xl border border-cream-deep bg-white/60 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold uppercase tracking-wide text-ink-soft">{meal}</p>
+                      {c && price > 0 && <MarginPill pct={c.margin_pct} />}
+                    </div>
+                    <div className="mt-2 grid grid-cols-[1fr_6rem] gap-2">
+                      <select
+                        value={plan[meal][day] ?? ''}
+                        onChange={(e) => setPlan((p) => ({ ...p, [meal]: { ...p[meal], [day]: e.target.value || null } }))}
+                        className={`${field} w-full`}
+                        aria-label={`${DAY_LABEL[day]} ${meal} menu`}
+                      >
+                        <option value="">— no menu —</option>
+                        {active.map((x) => (
+                          <option key={x.id} value={x.id}>
+                            {x.name}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="flex items-center gap-1">
+                        <span className="text-sm text-ink-soft">₹</span>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min={0}
+                          value={prices[meal][day]}
+                          placeholder="0"
+                          onChange={(e) => setPrices((p) => ({ ...p, [meal]: { ...p[meal], [day]: e.target.value } }))}
+                          className={`${field} w-full text-right`}
+                          aria-label={`${DAY_LABEL[day]} ${meal} price`}
+                        />
+                      </div>
+                    </div>
+                    {c ? (
+                      <p className="mt-2 text-xs text-ink-soft">
+                        Cost <b className="text-ink">{money(c.total_cost)}</b>
+                        {price > 0 && (
+                          <>
+                            {' '}
+                            · you keep <b className={c.contribution >= 0 ? 'text-green-dark' : 'text-red'}>{money(c.contribution)}</b> per meal
+                          </>
+                        )}
+                        {c.problems > 0 && <span className="text-gold"> · ⚠ not fully costed</span>}{' '}
+                        <button type="button" onClick={() => onEditMenu(r!)} className="text-green underline">
+                          edit menu
+                        </button>
+                      </p>
+                    ) : (
+                      price > 0 && <p className="mt-2 text-xs text-gold">Pick a menu to see the cost.</p>
+                    )}
+                    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-cream-deep pt-2 text-xs">
+                      <span className="text-ink-soft">Custom orders:</span>
+                      <select
+                        value={plan[customKey][day] ?? ''}
+                        onChange={(e) => setPlan((p) => ({ ...p, [customKey]: { ...p[customKey], [day]: e.target.value || null } }))}
+                        className="rounded-lg border border-cream-deep bg-white px-1.5 py-1 text-xs"
+                        aria-label={`${DAY_LABEL[day]} ${meal} custom recipe`}
+                      >
+                        <option value="">same as menu</option>
+                        {active.map((x) => (
+                          <option key={x.id} value={x.id}>
+                            {x.name}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="text-ink-soft">
+                        cost <b className="text-ink">{cc ? money(cc.total_cost) : c ? money(c.total_cost) : '—'}</b> per meal (price set per order)
+                      </span>
                     </div>
                   </div>
                 )
@@ -435,9 +329,196 @@ function WeeklyMenuTab({
           </div>
         ))}
       </div>
-      <Button className="mt-4" size="sm" loading={busy} disabled={!dirty} onClick={save}>
-        Save weekly menu
-      </Button>
+
+      <div className="sticky bottom-0 mt-4 flex items-center gap-3 bg-cream/90 py-3 backdrop-blur">
+        <Button loading={busy} disabled={!dirtyPlan && !dirtyPrices} onClick={save}>
+          Save daily menu
+        </Button>
+        {(dirtyPlan || dirtyPrices) && <span className="text-xs text-gold">Unsaved changes</span>}
+      </div>
+    </div>
+  )
+}
+
+interface DailyRow {
+  date: string
+  profit: number
+  meals: {
+    meal: 'lunch' | 'dinner'
+    menu: string | null
+    standard: { meals: number; revenue: number; cost: number; uncosted: number }
+    custom: { meals: number; revenue: number; cost: number; uncosted: number }
+    revenue: number
+    cost: number
+    profit: number
+    margin: number | null
+    uncosted: number
+  }[]
+}
+interface DailyData {
+  days: DailyRow[]
+  totals: { meals: number; revenue: number; cost: number; profit: number; margin: number | null; uncosted: number }
+}
+
+// Actual cost & profit for every date, per meal, standard + custom.
+function DayByDayTab() {
+  const { show } = useToast()
+  const today = todayISTDate()
+  const addDays = (d: string, n: number) => {
+    const x = new Date(d + 'T00:00:00Z')
+    x.setUTCDate(x.getUTCDate() + n)
+    return x.toISOString().slice(0, 10)
+  }
+  const [range, setRange] = useState({ from: addDays(today, -6), to: today })
+  const [data, setData] = useState<DailyData | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [exporting, setExporting] = useState<'csv' | 'pdf' | null>(null)
+
+  const load = useCallback(
+    async (r: { from: string; to: string }) => {
+      if (r.from > r.to) return show('From date must be before To date', 'error')
+      setLoading(true)
+      try {
+        const { obj } = await api.get<DailyData>(`/api/admin/costing/daily?from=${r.from}&to=${r.to}`)
+        setData(obj)
+        setRange(r)
+      } catch {
+        show('Could not load daily costing', 'error')
+      } finally {
+        setLoading(false)
+      }
+    },
+    [show]
+  )
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial load
+    load({ from: addDays(today, -6), to: today })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [load])
+
+  async function exportCsv() {
+    if (!data) return
+    setExporting('csv')
+    try {
+      const rows: Cell[][] = [
+        ['Daily costing', `${range.from} to ${range.to}`],
+        [],
+        ['Date', 'Meal', 'Menu', 'Standard meals', 'Standard revenue', 'Custom meals', 'Custom revenue', 'Cost', 'Profit', 'Margin %'],
+        ...[...data.days].reverse().flatMap((d) =>
+          d.meals
+            .filter((m) => m.standard.meals + m.custom.meals > 0)
+            .map((m) => [
+              formatIST(d.date, 'DD-MM-YYYY'),
+              m.meal,
+              m.menu ?? '',
+              m.standard.meals,
+              m.standard.revenue,
+              m.custom.meals,
+              m.custom.revenue,
+              m.cost,
+              m.margin !== null ? m.profit : '',
+              m.margin ?? '',
+            ])
+        ),
+        ['Total', '', '', data.totals.meals, '', '', data.totals.revenue, data.totals.cost, data.totals.profit, data.totals.margin ?? ''],
+      ]
+      await downloadCSV(`daily-costing-${range.from}_to_${range.to}.csv`, rows)
+    } finally {
+      setExporting(null)
+    }
+  }
+
+  const chip = 'shrink-0 whitespace-nowrap rounded-full bg-cream-deep/50 px-3 py-1.5 text-xs font-semibold text-ink-soft hover:bg-cream-deep'
+  return (
+    <div className="mt-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          <button type="button" className={chip} onClick={() => load({ from: addDays(today, -6), to: today })}>Last 7 days</button>
+          <button type="button" className={chip} onClick={() => load({ from: `${today.slice(0, 7)}-01`, to: today })}>This month</button>
+          <button type="button" className={chip} onClick={() => load({ from: addDays(today, -29), to: today })}>Last 30 days</button>
+        </div>
+        <DownloadButtons disabled={!data || data.days.length === 0} exporting={exporting} onExport={() => exportCsv()} pdf={false} />
+      </div>
+      <div className="mt-2 grid grid-cols-2 items-end gap-2 sm:flex">
+        <input type="date" value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} className="rounded-xl border-2 border-cream-deep bg-white px-2.5 py-1.5 text-sm" />
+        <input type="date" value={range.to} max={today} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} className="rounded-xl border-2 border-cream-deep bg-white px-2.5 py-1.5 text-sm" />
+        <button type="button" onClick={() => load(range)} className="col-span-2 rounded-full bg-green px-4 py-1.5 text-sm font-semibold text-cream-soft">
+          Show
+        </button>
+      </div>
+
+      {!data ? (
+        <Skeleton className="mt-4 h-64" />
+      ) : (
+        <div className={loading ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
+          <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[
+              ['Meals', String(data.totals.meals)],
+              ['Revenue', money(data.totals.revenue)],
+              ['Cost', money(data.totals.cost)],
+              ['Profit', data.totals.margin !== null ? `${money(data.totals.profit)} (${data.totals.margin}%)` : '—'],
+            ].map(([l, v]) => (
+              <div key={l} className="rounded-2xl border border-cream-deep bg-cream-soft p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-soft">{l}</p>
+                <p className="mt-1 truncate font-display text-lg font-bold text-ink sm:text-xl">{v}</p>
+              </div>
+            ))}
+          </div>
+          {data.totals.uncosted > 0 && (
+            <p className="mt-2 text-[11px] text-gold">
+              {data.totals.uncosted} meal{data.totals.uncosted > 1 ? 's' : ''} had no costed menu that day and {data.totals.uncosted > 1 ? 'are' : 'is'} left out of profit.
+            </p>
+          )}
+
+          {data.days.length === 0 ? (
+            <p className="mt-6 text-center text-sm text-ink-soft">No orders in this period.</p>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {data.days.map((d) => (
+                <div key={d.date} className="rounded-3xl border border-cream-deep bg-cream-soft p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-display font-semibold text-ink">{formatIST(d.date, 'dddd, DD MMM')}</p>
+                    <p className={`text-sm font-bold ${d.profit >= 0 ? 'text-green-dark' : 'text-red'}`}>Profit {money(d.profit)}</p>
+                  </div>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {d.meals
+                      .filter((m) => m.standard.meals + m.custom.meals > 0)
+                      .map((m) => (
+                        <div key={m.meal} className="rounded-2xl bg-white/60 p-3 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-bold uppercase tracking-wide text-ink-soft">
+                              {m.meal}
+                              {m.menu && <span className="ml-1 font-semibold normal-case tracking-normal text-ink">· {m.menu}</span>}
+                            </p>
+                            {m.margin !== null && <MarginPill pct={m.margin} />}
+                          </div>
+                          <div className="mt-1.5 space-y-0.5 text-ink-soft">
+                            {m.standard.meals > 0 && (
+                              <p>
+                                Standard: {m.standard.meals} meals · {money(m.standard.revenue)}
+                                {m.standard.uncosted ? ' · not costed' : ` · cost ${money(m.standard.cost)}`}
+                              </p>
+                            )}
+                            {m.custom.meals > 0 && (
+                              <p>
+                                Custom: {m.custom.meals} meals · {money(m.custom.revenue)}
+                                {m.custom.uncosted ? ' · not costed' : ` · cost ${money(m.custom.cost)}`}
+                              </p>
+                            )}
+                          </div>
+                          <p className="mt-1.5 border-t border-cream-deep pt-1.5 font-semibold text-ink">
+                            {money(m.revenue)} − {money(m.cost)} = {m.margin !== null ? money(m.profit) : '—'}
+                          </p>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

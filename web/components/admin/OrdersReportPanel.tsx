@@ -389,10 +389,12 @@ export function DownloadButtons({
   disabled,
   exporting,
   onExport,
+  pdf = true,
 }: {
   disabled: boolean
   exporting: 'csv' | 'pdf' | null
   onExport: (kind: 'csv' | 'pdf') => void
+  pdf?: boolean
 }) {
   const cls =
     'inline-flex items-center gap-1.5 rounded-full border-2 border-green px-3 py-1.5 text-xs font-semibold text-green transition-colors hover:bg-green hover:text-cream-soft disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-green'
@@ -401,9 +403,11 @@ export function DownloadButtons({
       <button type="button" className={cls} disabled={disabled || !!exporting} onClick={() => onExport('csv')}>
         <span aria-hidden>⬇</span> {exporting === 'csv' ? 'Preparing…' : 'Excel'}
       </button>
-      <button type="button" className={cls} disabled={disabled || !!exporting} onClick={() => onExport('pdf')}>
-        <span aria-hidden>⬇</span> {exporting === 'pdf' ? 'Preparing…' : 'PDF'}
-      </button>
+      {pdf && (
+        <button type="button" className={cls} disabled={disabled || !!exporting} onClick={() => onExport('pdf')}>
+          <span aria-hidden>⬇</span> {exporting === 'pdf' ? 'Preparing…' : 'PDF'}
+        </button>
+      )}
     </div>
   )
 }

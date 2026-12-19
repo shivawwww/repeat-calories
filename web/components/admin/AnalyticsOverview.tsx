@@ -37,7 +37,6 @@ interface Overview {
   series: (Row & { key: string })[]
   meals: { id: string; name: string; meals: number; revenue: number; cost: number | null; contribution: number | null; margin: number | null }[]
   top_customers: { name: string; orders: number; meals: number; value: number; paid: number }[]
-  ingredient_costs: { name: string; unit: string; start: number | null; end: number | null; change_pct: number | null; changes: number }[]
 }
 
 type Preset = '7d' | '30d' | 'month' | 'lastmonth' | 'custom'
@@ -202,7 +201,7 @@ export default function AnalyticsOverview({ compact = false, refreshKey = 0 }: {
             <Tile
               label="Est. profit on meals"
               value={c!.est_margin !== null ? inr(c!.est_profit) : '—'}
-              sub={c!.est_margin !== null ? `${c!.est_margin}% margin · ${Math.round(c!.costed_share)}% of sales costed` : 'set recipes & weekly menu'}
+              sub={c!.est_margin !== null ? `${c!.est_margin}% margin · ${Math.round(c!.costed_share)}% of sales costed` : 'set the daily menu in Costing'}
             >
               {c!.est_margin !== null && <Delta now={c!.est_profit} prev={p!.est_profit} />}
             </Tile>
@@ -224,7 +223,7 @@ export default function AnalyticsOverview({ compact = false, refreshKey = 0 }: {
             <p className="mt-2 text-[11px] text-ink-soft">
               Profit is an estimate from recipe costs; {c!.uncosted_meals} meal{c!.uncosted_meals > 1 ? 's' : ''} had no costed recipe on the{' '}
               <Link href="/admin/costing" className="text-green underline">
-                weekly menu
+                daily menu
               </Link>{' '}
               and are left out of it.
             </p>
@@ -292,7 +291,7 @@ export default function AnalyticsOverview({ compact = false, refreshKey = 0 }: {
             </ChartCard>
             <section className="min-w-0 rounded-3xl border border-cream-deep bg-cream-soft p-4 sm:p-5">
               <h3 className="font-display text-base font-semibold text-ink">Best sellers</h3>
-              <p className="text-xs text-ink-soft">Meals sold, by the recipe on the weekly menu that day</p>
+              <p className="text-xs text-ink-soft">Meals sold, by that day&apos;s menu</p>
               <div className="mt-4">
                 <RankedBars
                   items={data.meals.map((m) => ({ label: m.name, value: m.meals, note: inr(m.revenue) }))}
@@ -371,7 +370,7 @@ export default function AnalyticsOverview({ compact = false, refreshKey = 0 }: {
                 </div>
               </section>
 
-              <div className="mt-4 grid gap-4 xl:grid-cols-2">
+              <div className="mt-4">
                 <section className="min-w-0 rounded-3xl border border-cream-deep bg-cream-soft p-4 sm:p-5">
                   <h3 className="font-display text-base font-semibold text-ink">Most frequent customers</h3>
                   <p className="text-xs text-ink-soft">
@@ -397,35 +396,6 @@ export default function AnalyticsOverview({ compact = false, refreshKey = 0 }: {
                   </div>
                 </section>
 
-                <section className="min-w-0 rounded-3xl border border-cream-deep bg-cream-soft p-4 sm:p-5">
-                  <h3 className="font-display text-base font-semibold text-ink">Ingredient prices</h3>
-                  <p className="text-xs text-ink-soft">Rate at the start vs end of the period (from Costing)</p>
-                  <div className="mt-3 divide-y divide-cream-deep">
-                    {data.ingredient_costs.map((i) => (
-                      <div key={i.name} className="flex items-center justify-between gap-3 py-2 text-sm">
-                        <span className="truncate font-semibold text-ink">{i.name}</span>
-                        <span className="shrink-0 text-right text-xs tabular-nums text-ink-soft">
-                          {i.start !== null && i.start !== i.end ? `₹${i.start} → ` : ''}
-                          <b className="text-ink">₹{i.end}</b>/{i.unit}
-                          {i.change_pct !== null && Math.abs(i.change_pct) >= 0.5 && (
-                            <span className={`ml-2 font-semibold ${i.change_pct > 0 ? 'text-red' : 'text-green-dark'}`}>
-                              {i.change_pct > 0 ? '▲' : '▼'} {Math.abs(i.change_pct)}%
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                    ))}
-                    {data.ingredient_costs.length === 0 && (
-                      <p className="py-6 text-center text-sm text-ink-soft">
-                        No ingredient rates yet —{' '}
-                        <Link href="/admin/costing" className="text-green underline">
-                          add them on Costing
-                        </Link>
-                        .
-                      </p>
-                    )}
-                  </div>
-                </section>
               </div>
             </>
           )}
