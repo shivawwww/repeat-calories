@@ -11,6 +11,7 @@ import ExpensesPanel from '@/components/admin/ExpensesPanel'
 import OutstandingPanel from '@/components/admin/OutstandingPanel'
 import ExpensesReportPanel from '@/components/admin/ExpensesReportPanel'
 import OrdersReportPanel from '@/components/admin/OrdersReportPanel'
+import AnalyticsOverview from '@/components/admin/AnalyticsOverview'
 import Skeleton from '@/components/ui/Skeleton'
 import { formatIST } from '@/lib/datetime'
 import { Order } from '@/types/models'
@@ -124,6 +125,11 @@ export default function AdminDashboardPage() {
           </p>
         </>
       )}
+
+      <div className="mt-8">
+        <h2 className="mb-3 font-display text-lg font-semibold text-ink">Trends</h2>
+        <AnalyticsOverview compact refreshKey={refreshKey} />
+      </div>
 
       <div className="mt-8">
         <OrdersReportPanel refreshKey={refreshKey} />
