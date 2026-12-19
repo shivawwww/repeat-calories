@@ -211,6 +211,65 @@ export interface ExpenseReceiptDoc {
   created_at: string
 }
 
+// ---- Recipe costing ----
+export type CostUnit = 'kg' | 'g' | 'L' | 'ml' | 'pcs' | 'dozen' | 'pack' | 'box' | 'bunch' | 'serving'
+
+export interface CostHistoryEntry {
+  from: string // 'YYYY-MM-DD' this cost applies from (IST)
+  cost_per_unit: number
+  source: 'manual' | 'purchase'
+}
+
+export interface IngredientDoc {
+  _id: string
+  name: string
+  unit: CostUnit // the unit cost_per_unit is priced in
+  cost_per_unit: number
+  // Expense item names that are this ingredient (for "latest purchase rate").
+  aliases: string[]
+  cost_history: CostHistoryEntry[]
+  created_at: string
+  updated_at: string
+}
+
+export interface RecipeLineDoc {
+  ingredient_id: string
+  quantity: number
+  unit: CostUnit
+}
+
+export interface RecipeCostSnapshot {
+  from: string // 'YYYY-MM-DD'
+  food_cost: number
+  total_cost: number
+  selling_price: number
+}
+
+export interface RecipeDoc {
+  _id: string
+  name: string
+  menu_item_id?: string
+  lines: RecipeLineDoc[]
+  packaging_cost: number
+  delivery_cost: number
+  other_cost: number
+  selling_price: number
+  notes?: string
+  is_active: boolean
+  // One entry per day the cost changed — so past orders keep the cost of their day.
+  cost_history: RecipeCostSnapshot[]
+  created_at: string
+  updated_at: string
+}
+
+// settings._id = 'meal_plan': which recipe is the Standard lunch / dinner each weekday.
+export interface MealPlanSettingsDoc {
+  _id: 'meal_plan'
+  lunch: Record<'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat', string | null>
+  dinner: Record<'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat', string | null>
+  updated_at: string
+}
+
 export interface CounterDoc {
   _id: string
   seq: number
