@@ -3,37 +3,40 @@ import { getDb } from '@/lib/db'
 import { getCurrentAdmin } from '@/lib/auth'
 import { success, fail } from '@/lib/apiResponse'
 import { nowIST } from '@/lib/datetime'
-import { EXPENSE_CATEGORIES, isValidDate, parseAmount } from '@/lib/adminValidation'
+import { parseExpenseInput } from '@/lib/expenseInput'
+import { deleteReceipt } from '@/lib/expenseReceipts'
 import { ExpenseDoc } from '@/types/db'
 
+// PATCH /api/admin/expenses/:id — any subset of the add fields; null/'' clears an
+// optional field. Marking a supplier bill paid: { payment_status:'paid', payment_method, paid_date }.
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await getCurrentAdmin()
   if (!admin) return fail('Unauthorized', 403)
 
   const { id } = await params
   const body = await req.json().catch(() => null)
-  if (!body) return fail('Body required', 400)
-
-  const update: Record<string, unknown> = { updated_at: nowIST() }
-  if (body.date !== undefined) {
-    if (!isValidDate(body.date)) return fail('Invalid date', 400)
-    update.date = body.date
-  }
-  if (body.category !== undefined) {
-    if (!EXPENSE_CATEGORIES.includes(body.category)) return fail('Invalid category', 400)
-    update.category = body.category
-  }
-  if (body.description !== undefined) update.description = String(body.description).trim()
-  if (body.amount !== undefined) {
-    const amt = parseAmount(body.amount)
-    if (amt === null || amt <= 0) return fail('A positive amount is required', 400)
-    update.amount = amt
-  }
-  if (body.notes !== undefined) update.notes = body.notes ? String(body.notes).trim() : undefined
+  if (!body || typeof body !== 'object') return fail('Body required', 400)
 
   const db = await getDb()
-  const res = await db.collection<ExpenseDoc>('expenses').updateOne({ _id: id }, { $set: update })
-  if (!res.matchedCount) return fail('Expense not found', 404)
+  const col = db.collection<ExpenseDoc>('expenses')
+  const current = await col.findOne({ _id: id })
+  if (!current) return fail('Expense not found', 404)
+
+  const parsed = parseExpenseInput(body, current)
+  if ('error' in parsed) return fail(parsed.error, 400)
+
+  await col.updateOne(
+    { _id: id },
+    {
+      $set: { ...parsed.set, updated_at: nowIST() },
+      ...(parsed.unset.length ? { $unset: Object.fromEntries(parsed.unset.map((k) => [k, ''])) } : {}),
+    }
+  )
+  // Receipt replaced or removed → drop the old file.
+  const receiptChanged = 'receipt_id' in parsed.set || parsed.unset.includes('receipt_id')
+  if (receiptChanged && current.receipt_id && current.receipt_id !== parsed.set.receipt_id) {
+    await deleteReceipt(current.receipt_id)
+  }
   return success('Expense updated', { id })
 }
 
@@ -43,7 +46,8 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
 
   const { id } = await params
   const db = await getDb()
-  const res = await db.collection<ExpenseDoc>('expenses').deleteOne({ _id: id })
-  if (!res.deletedCount) return fail('Expense not found', 404)
+  const doc = await db.collection<ExpenseDoc>('expenses').findOneAndDelete({ _id: id })
+  if (!doc) return fail('Expense not found', 404)
+  await deleteReceipt(doc.receipt_id)
   return success('Expense deleted', { id })
 }

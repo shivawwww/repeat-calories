@@ -21,6 +21,8 @@ interface Summary {
   today_received: number
   total_unpaid: number
   total_expenses: number
+  paid_expenses: number
+  supplier_dues: number
   net: number
   total_orders: number
 }
@@ -99,11 +101,13 @@ export default function AdminDashboardPage() {
               icon="📈"
               tone={(summary?.net ?? 0) >= 0 ? 'green' : 'orange'}
             />
-            <StatCard label="Total Orders" value={String(summary?.total_orders ?? 0)} icon="📦" tone="orange" />
+            <StatCard label="Supplier Dues" value={money(summary?.supplier_dues ?? 0)} icon="🚚" tone="gold" />
           </div>
           <p className="mt-3 text-xs text-ink-soft">
-            <strong>Cash Surplus</strong> = Collected − Recorded Expenses. This is not profit: it ignores unrecorded
-            costs and ingredients still in stock. <strong>Collected today:</strong> {money(summary?.today_received ?? 0)}
+            <strong>Cash Surplus</strong> = Collected − Paid Expenses ({money(summary?.paid_expenses ?? 0)}). Supplier bills not
+            yet paid are under Supplier Dues. This is not profit: it ignores unrecorded costs and ingredients still in stock.{' '}
+            <strong>Collected today:</strong> {money(summary?.today_received ?? 0)} · <strong>Total orders:</strong>{' '}
+            {summary?.total_orders ?? 0}
           </p>
         </>
       )}
@@ -122,7 +126,7 @@ export default function AdminDashboardPage() {
       </div>
 
       <div className="mt-8">
-        <ExpensesReportPanel />
+        <ExpensesReportPanel onMutate={loadSummary} />
       </div>
 
       <div className="mt-8 rounded-3xl border border-cream-deep bg-cream-soft p-6">

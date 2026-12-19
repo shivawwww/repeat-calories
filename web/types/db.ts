@@ -177,6 +177,8 @@ export type ExpenseCategory =
   | 'rent'
   | 'other'
 
+export type ExpenseUnit = 'kg' | 'g' | 'L' | 'ml' | 'pcs' | 'pack' | 'dozen' | 'box' | 'bunch'
+
 export interface ExpenseDoc {
   _id: string
   date: string // 'YYYY-MM-DD' IST
@@ -184,9 +186,29 @@ export interface ExpenseDoc {
   description: string
   amount: number
   notes?: string
+  // Purchase detail (optional — older expenses only have description + amount).
+  // `description` holds the item name.
+  supplier?: string
+  quantity?: number
+  unit?: ExpenseUnit
+  rate?: number // per unit
+  // Missing = paid (all expenses before 2026-12 were logged as already paid).
+  payment_status?: 'paid' | 'unpaid'
+  payment_method?: PaymentMethodKind
+  paid_date?: string // 'YYYY-MM-DD' the supplier was paid
+  receipt_id?: string // expense_receipts._id
   created_by: string
   created_at: string
   updated_at: string
+}
+
+// Photo / PDF of a supplier bill. Admin-only (served by /api/admin/expenses/receipt/[id]).
+export interface ExpenseReceiptDoc {
+  _id: string
+  mime_type: string
+  data: Buffer
+  size: number
+  created_at: string
 }
 
 export interface CounterDoc {

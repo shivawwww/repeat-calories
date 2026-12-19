@@ -26,7 +26,16 @@ export async function GET() {
       .toArray(),
     db
       .collection<ExpenseDoc>('expenses')
-      .aggregate<{ total: number }>([{ $group: { _id: null, total: { $sum: '$amount' } } }])
+      .aggregate<{ total: number; unpaid: number }>([
+        {
+          $group: {
+            _id: null,
+            total: { $sum: '$amount' },
+            // Missing payment_status = logged before supplier tracking = paid.
+            unpaid: { $sum: { $cond: [{ $eq: ['$payment_status', 'unpaid'] }, '$amount', 0] } },
+          },
+        },
+      ])
       .toArray(),
   ])
 
@@ -43,16 +52,20 @@ export async function GET() {
     for (const e of entriesOf(o)) if (e.date === today) today_received += e.amount
   }
 
-  const total_expenses = expenseRows[0]?.total ?? 0
+  const total_expenses = round2(expenseRows[0]?.total ?? 0)
+  const supplier_dues = round2(expenseRows[0]?.unpaid ?? 0)
+  const paid_expenses = round2(total_expenses - supplier_dues)
   // total_revenue = money collected (name kept for existing callers).
-  // net = collected − recorded expenses: a cash surplus, NOT profit.
+  // net = collected − expenses actually paid out: a cash surplus, NOT profit.
   return success('Analytics summary fetched', {
     order_value: round2(order_value),
     total_revenue: round2(collected),
     today_received: round2(today_received),
     total_unpaid: round2(outstanding),
     total_expenses,
-    net: round2(collected - total_expenses),
+    paid_expenses,
+    supplier_dues,
+    net: round2(collected - paid_expenses),
     total_orders: orders.length,
   })
 }

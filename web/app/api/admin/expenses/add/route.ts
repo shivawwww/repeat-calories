@@ -3,34 +3,31 @@ import { v4 as uuidv4 } from 'uuid'
 import { getDb } from '@/lib/db'
 import { getCurrentAdmin } from '@/lib/auth'
 import { success, fail } from '@/lib/apiResponse'
-import { nowIST, todayISTDate } from '@/lib/datetime'
-import { EXPENSE_CATEGORIES, isValidDate, parseAmount } from '@/lib/adminValidation'
+import { nowIST } from '@/lib/datetime'
+import { parseExpenseInput } from '@/lib/expenseInput'
 import { ExpenseDoc } from '@/types/db'
 
+// POST /api/admin/expenses/add
+// { date, category, description (item), amount?, supplier?, quantity?, unit?, rate?,
+//   payment_status?: 'paid'|'unpaid', payment_method?, paid_date?, receipt_id?, notes? }
+// amount defaults to quantity × rate when omitted.
 export async function POST(req: NextRequest) {
   const admin = await getCurrentAdmin()
   if (!admin) return fail('Unauthorized', 403)
 
   const body = await req.json().catch(() => null)
-  const { date, category, description, amount, notes } = body ?? {}
-
-  const amt = parseAmount(amount)
-  if (amt === null || amt <= 0) return fail('A positive amount is required', 400)
-  if (!EXPENSE_CATEGORIES.includes(category)) return fail('Invalid category', 400)
-  if (!description || typeof description !== 'string') return fail('description is required', 400)
+  if (!body || typeof body !== 'object') return fail('Body required', 400)
+  const parsed = parseExpenseInput(body)
+  if ('error' in parsed) return fail(parsed.error, 400)
 
   const now = nowIST()
-  const expense: ExpenseDoc = {
+  const expense = {
     _id: uuidv4(),
-    date: isValidDate(date) ? date : todayISTDate(),
-    category,
-    description: description.trim(),
-    amount: amt,
-    notes: typeof notes === 'string' && notes.trim() ? notes.trim() : undefined,
+    ...parsed.set,
     created_by: admin.userId,
     created_at: now,
     updated_at: now,
-  }
+  } as ExpenseDoc
 
   const db = await getDb()
   await db.collection<ExpenseDoc>('expenses').insertOne(expense)
