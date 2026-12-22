@@ -342,7 +342,12 @@ function DailyMenuTab({
 
 interface DailyRow {
   date: string
-  profit: number
+  revenue: number
+  food_cost: number
+  profit: number // gross, after food cost
+  other_expenses: Record<string, number>
+  other_total: number
+  net_profit: number
   meals: {
     meal: 'lunch' | 'dinner'
     menu: string | null
@@ -357,7 +362,16 @@ interface DailyRow {
 }
 interface DailyData {
   days: DailyRow[]
-  totals: { meals: number; revenue: number; cost: number; profit: number; margin: number | null; uncosted: number }
+  totals: {
+    meals: number
+    revenue: number
+    cost: number
+    profit: number
+    margin: number | null
+    uncosted: number
+    other_expenses: number
+    net_profit: number
+  }
 }
 
 // Actual cost & profit for every date, per meal, standard + custom.
@@ -404,24 +418,19 @@ function DayByDayTab() {
       const rows: Cell[][] = [
         ['Daily costing', `${range.from} to ${range.to}`],
         [],
-        ['Date', 'Meal', 'Menu', 'Standard meals', 'Standard revenue', 'Custom meals', 'Custom revenue', 'Cost', 'Profit', 'Margin %'],
-        ...[...data.days].reverse().flatMap((d) =>
-          d.meals
-            .filter((m) => m.standard.meals + m.custom.meals > 0)
-            .map((m) => [
-              formatIST(d.date, 'DD-MM-YYYY'),
-              m.meal,
-              m.menu ?? '',
-              m.standard.meals,
-              m.standard.revenue,
-              m.custom.meals,
-              m.custom.revenue,
-              m.cost,
-              m.margin !== null ? m.profit : '',
-              m.margin ?? '',
-            ])
-        ),
-        ['Total', '', '', data.totals.meals, '', '', data.totals.revenue, data.totals.cost, data.totals.profit, data.totals.margin ?? ''],
+        ['Date', 'Meals', 'Revenue', 'Food cost', 'Gross profit', 'Other expenses', 'Net profit', 'Lunch menu', 'Dinner menu'],
+        ...[...data.days].reverse().map((d) => [
+          formatIST(d.date, 'DD-MM-YYYY'),
+          d.meals.reduce((n, m) => n + m.standard.meals + m.custom.meals, 0),
+          d.revenue,
+          d.food_cost,
+          d.profit,
+          d.other_total,
+          d.net_profit,
+          d.meals[0]?.menu ?? '',
+          d.meals[1]?.menu ?? '',
+        ]),
+        ['Total', data.totals.meals, data.totals.revenue, data.totals.cost, data.totals.profit, data.totals.other_expenses, data.totals.net_profit, '', ''],
       ]
       await downloadCSV(`daily-costing-${range.from}_to_${range.to}.csv`, rows)
     } finally {
@@ -452,16 +461,18 @@ function DayByDayTab() {
         <Skeleton className="mt-4 h-64" />
       ) : (
         <div className={loading ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
-          <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
             {[
-              ['Meals', String(data.totals.meals)],
-              ['Revenue', money(data.totals.revenue)],
-              ['Cost', money(data.totals.cost)],
-              ['Profit', data.totals.margin !== null ? `${money(data.totals.profit)} (${data.totals.margin}%)` : '—'],
-            ].map(([l, v]) => (
-              <div key={l} className="rounded-2xl border border-cream-deep bg-cream-soft p-3">
+              ['Revenue', money(data.totals.revenue), `${data.totals.meals} meals`, 'text-ink'],
+              ['Food cost', money(data.totals.cost), 'ingredients used', 'text-ink'],
+              ['Gross profit', money(data.totals.profit), data.totals.margin !== null ? `${data.totals.margin}% of costed sales` : '', 'text-ink'],
+              ['Other expenses', money(data.totals.other_expenses), 'gas, staff, packaging…', 'text-ink'],
+              ['Net profit', money(data.totals.net_profit), 'revenue − food − other', data.totals.net_profit >= 0 ? 'text-green-dark' : 'text-red'],
+            ].map(([l, v, sub, tone]) => (
+              <div key={l} className={`rounded-2xl border border-cream-deep bg-cream-soft p-3 ${l === 'Net profit' ? 'col-span-2 lg:col-span-1' : ''}`}>
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-soft">{l}</p>
-                <p className="mt-1 truncate font-display text-lg font-bold text-ink sm:text-xl">{v}</p>
+                <p className={`mt-1 truncate font-display text-lg font-bold sm:text-xl ${tone}`}>{v}</p>
+                {sub && <p className="text-[11px] text-ink-soft">{sub}</p>}
               </div>
             ))}
           </div>
@@ -479,8 +490,17 @@ function DayByDayTab() {
                 <div key={d.date} className="rounded-3xl border border-cream-deep bg-cream-soft p-4">
                   <div className="flex items-center justify-between gap-2">
                     <p className="font-display font-semibold text-ink">{formatIST(d.date, 'dddd, DD MMM')}</p>
-                    <p className={`text-sm font-bold ${d.profit >= 0 ? 'text-green-dark' : 'text-red'}`}>Profit {money(d.profit)}</p>
+                    <p className={`text-sm font-bold ${d.net_profit >= 0 ? 'text-green-dark' : 'text-red'}`}>Net {money(d.net_profit)}</p>
                   </div>
+                  <p className="mt-1 text-xs text-ink-soft">
+                    {money(d.revenue)} revenue − {money(d.food_cost)} food = <b className="text-ink">{money(d.profit)}</b>
+                    {d.other_total > 0 && (
+                      <>
+                        {' '}
+                        − {money(d.other_total)} other ({Object.entries(d.other_expenses).map(([k, v]) => `${k} ${money(v)}`).join(', ')})
+                      </>
+                    )}
+                  </p>
                   <div className="mt-2 grid gap-2 sm:grid-cols-2">
                     {d.meals
                       .filter((m) => m.standard.meals + m.custom.meals > 0)
@@ -497,18 +517,18 @@ function DayByDayTab() {
                             {m.standard.meals > 0 && (
                               <p>
                                 Standard: {m.standard.meals} meals · {money(m.standard.revenue)}
-                                {m.standard.uncosted ? ' · not costed' : ` · cost ${money(m.standard.cost)}`}
+                                {m.standard.uncosted ? ' · not costed' : ` · food ${money(m.standard.cost)}`}
                               </p>
                             )}
                             {m.custom.meals > 0 && (
                               <p>
                                 Custom: {m.custom.meals} meals · {money(m.custom.revenue)}
-                                {m.custom.uncosted ? ' · not costed' : ` · cost ${money(m.custom.cost)}`}
+                                {m.custom.uncosted ? ' · not costed' : ` · food ${money(m.custom.cost)}`}
                               </p>
                             )}
                           </div>
                           <p className="mt-1.5 border-t border-cream-deep pt-1.5 font-semibold text-ink">
-                            {money(m.revenue)} − {money(m.cost)} = {m.margin !== null ? money(m.profit) : '—'}
+                            {money(m.revenue)} − {money(m.cost)} food = {m.margin !== null ? money(m.profit) : '—'}
                           </p>
                         </div>
                       ))}

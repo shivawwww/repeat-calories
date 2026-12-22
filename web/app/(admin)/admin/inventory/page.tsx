@@ -13,6 +13,7 @@ import { CostUnit, StockMovement } from '@/types/models'
 import ProductionPanel from '@/components/admin/ProductionPanel'
 import DailyUsagePanel from '@/components/admin/DailyUsagePanel'
 import IngredientPricesPanel from '@/components/admin/IngredientPricesPanel'
+import BulkStockModal from '@/components/admin/BulkStockModal'
 import { DownloadButtons } from '@/components/admin/OrdersReportPanel'
 
 const money = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
@@ -43,6 +44,7 @@ export default function InventoryPage() {
   const [data, setData] = useState<InventoryData | null>(null)
   const [tab, setTab] = useState<Tab>('stock')
   const [action, setAction] = useState<Action | null>(null)
+  const [bulk, setBulk] = useState(false)
   const { show } = useToast()
 
   const load = useCallback(async () => {
@@ -113,20 +115,21 @@ export default function InventoryPage() {
 
       {tab === 'stock' && (
         <div className="mt-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="max-w-xl text-xs text-ink-soft">
+              Enter what you have now with <b>Add stock in bulk</b> (type rows or paste a list). Purchases logged in Expenses with
+              &ldquo;Add to stock&rdquo; come in automatically.
+            </p>
+            <Button size="sm" onClick={() => setBulk(true)}>
+              Add stock in bulk
+            </Button>
+          </div>
           {data.items.length === 0 ? (
             <p className="rounded-3xl border border-dashed border-cream-deep p-8 text-center text-sm text-ink-soft">
-              No ingredients yet — add them in the{' '}
-              <button type="button" onClick={() => setTab('prices')} className="text-green underline">
-                Prices
-              </button>{' '}
-              tab.
+              Nothing in stock yet — tap <b>Add stock in bulk</b> and paste your grocery list.
             </p>
           ) : (
             <>
-              <p className="text-xs text-ink-soft">
-                Purchases come in automatically from Expenses when the item name matches an ingredient and has a quantity.
-                Start tracking an ingredient by entering what you have today.
-              </p>
               <div className="mt-3 flex flex-col divide-y divide-cream-deep rounded-3xl border border-cream-deep bg-cream-soft px-4">
                 {[...tracked].sort((a, b) => Number(b.low) - Number(a.low)).map((i) => (
                   <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
@@ -201,6 +204,7 @@ export default function InventoryPage() {
       {tab === 'report' && <ReportTab />}
 
       {action && <StockActionModal action={action} onClose={() => setAction(null)} onDone={load} />}
+      {bulk && <BulkStockModal known={data.items.map((i) => ({ name: i.name, unit: i.unit }))} onClose={() => setBulk(false)} onDone={load} />}
     </div>
   )
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '@/lib/api'
 import { useToast } from '@/components/ui/Toast'
 import Button from '@/components/ui/Button'
@@ -10,11 +10,12 @@ import { EXPENSE_UNITS } from '@/lib/expenses'
 import { EXPENSE_CATEGORIES } from '@/lib/adminValidation'
 import { Expense, ExpenseCategory, ExpenseUnit } from '@/types/models'
 import { MethodPicker, PayMethod } from '@/components/admin/RecordPaymentModal'
+import Combobox from '@/components/ui/Combobox'
 
 const money = (n: number) => `₹${n.toLocaleString('en-IN')}`
 
 interface Suggestions {
-  items: { description: string; category: ExpenseCategory; unit?: ExpenseUnit; rate?: number; supplier?: string }[]
+  items: { description: string; category?: ExpenseCategory; unit?: ExpenseUnit; rate?: number; supplier?: string; ingredient?: boolean }[]
   suppliers: string[]
 }
 
@@ -55,7 +56,6 @@ export default function ExpenseForm({
   submitLabel?: string
 }) {
   const { show } = useToast()
-  const ids = useId()
   const sugg = useSuggestions()
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -76,6 +76,9 @@ export default function ExpenseForm({
   )
   const [receiptId, setReceiptId] = useState<string | null>(initial?.receipt_id ?? null)
   const [notes, setNotes] = useState(initial?.notes ?? '')
+  // "Add to stock": on by default for food purchases (new entries only) until the admin changes it.
+  const [stockChoice, setStockChoice] = useState<boolean | null>(initial ? false : null)
+  const addToStock = stockChoice ?? (category === 'chicken' || category === 'groceries')
   const [uploading, setUploading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -90,7 +93,7 @@ export default function ExpenseForm({
     if (initial) return // don't overwrite an entry being edited
     const hit = sugg.items.find((i) => i.description.toLowerCase() === name.trim().toLowerCase())
     if (!hit) return
-    setCategory(hit.category)
+    if (hit.category) setCategory(hit.category)
     if (hit.unit) setUnit(hit.unit)
     if (hit.rate != null && rate === '') setRate(String(hit.rate))
     if (hit.supplier && !supplier) setSupplier(hit.supplier)
@@ -143,6 +146,7 @@ export default function ExpenseForm({
           }
         : {}),
       receipt_id: receiptId,
+      add_to_stock: addToStock && qty !== '' && !!unit,
       notes: notes.trim() || null,
     }
     if (paid && body.paid_date && body.paid_date > todayISTDate()) body.paid_date = todayISTDate()
@@ -164,6 +168,7 @@ export default function ExpenseForm({
         setAmountTouched(false)
         setReceiptId(null)
         setNotes('')
+        setStockChoice(null)
       }
       onSaved()
     } catch (err) {
@@ -177,18 +182,22 @@ export default function ExpenseForm({
     <form onSubmit={submit} className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <div className="col-span-2">
         <label className={label}>Item</label>
-        <input
-          list={`${ids}-items`}
+        <Combobox
           value={item}
-          onChange={(e) => pickItem(e.target.value)}
-          placeholder="e.g. Chicken breast"
+          onChange={pickItem}
+          options={sugg.items.map((i) => ({
+            value: i.description,
+            hint:
+              i.rate != null
+                ? `₹${i.rate.toLocaleString('en-IN')}${i.unit ? `/${i.unit}` : ''}${i.ingredient ? ' · stock' : ''}`
+                : i.ingredient
+                  ? 'stock item'
+                  : undefined,
+          }))}
+          placeholder="Type or pick, e.g. Chicken breast"
           className={field}
+          ariaLabel="Item"
         />
-        <datalist id={`${ids}-items`}>
-          {sugg.items.map((i) => (
-            <option key={i.description} value={i.description} />
-          ))}
-        </datalist>
       </div>
       <div className="col-span-2">
         <label className={label}>Category</label>
@@ -245,17 +254,35 @@ export default function ExpenseForm({
 
       <div className="col-span-2">
         <label className={label}>Supplier (optional)</label>
-        <input list={`${ids}-suppliers`} value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Supplier name" className={field} />
-        <datalist id={`${ids}-suppliers`}>
-          {sugg.suppliers.map((s) => (
-            <option key={s} value={s} />
-          ))}
-        </datalist>
+        <Combobox
+          value={supplier}
+          onChange={setSupplier}
+          options={sugg.suppliers.map((s) => ({ value: s }))}
+          placeholder="Type or pick a supplier"
+          className={field}
+          ariaLabel="Supplier"
+        />
       </div>
       <div className="col-span-2">
         <label className={label}>Notes (optional)</label>
         <input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={300} className={field} />
       </div>
+
+      {qty !== '' && unit && (
+        <label className="col-span-2 flex items-start gap-2 rounded-2xl bg-green-soft/50 px-3 py-2 text-xs text-ink sm:col-span-4">
+          <input
+            type="checkbox"
+            checked={addToStock}
+            onChange={(e) => setStockChoice(e.target.checked)}
+            className="mt-0.5 h-4 w-4 accent-green"
+          />
+          <span>
+            <b>Add to stock</b> — {qty} {unit} of “{item.trim() || 'this item'}” goes into Inventory and its price becomes{' '}
+            {Number(shownAmount) > 0 && q > 0 ? `₹${(Math.round((Number(shownAmount) / q) * 100) / 100).toLocaleString('en-IN')}/${unit}` : 'this rate'}.
+            New items are created automatically.
+          </span>
+        </label>
+      )}
 
       <div className="col-span-2 sm:col-span-4">
         <label className={label}>Payment to supplier</label>

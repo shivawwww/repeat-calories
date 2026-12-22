@@ -1,6 +1,8 @@
 import { Db } from 'mongodb'
 import { v4 as uuidv4 } from 'uuid'
-import { nowIST } from '@/lib/datetime'
+import { nowIST, todayISTDate } from '@/lib/datetime'
+import { isCostUnit } from '@/lib/costing'
+import { snapshotRecipes } from '@/lib/costingServer'
 import { matchIngredient, purchaseQty, round3, stockLevels } from '@/lib/inventory'
 import { round2 } from '@/lib/payments'
 import { ExpenseDoc, IngredientDoc, ProductionDoc, StockMovementDoc } from '@/types/db'
@@ -111,4 +113,61 @@ export async function resyncAllPurchases(db: Db) {
   await movements(db).deleteMany({ type: 'purchase', expense_id: { $exists: true } })
   if (docs.length) await movements(db).insertMany(docs)
   return docs.length
+}
+
+// "Add to stock" on an expense: make sure the item is a tracked stock
+// ingredient (create it / start tracking on the purchase date if needed) and
+// take its rate from this purchase. syncExpenseStock then adds the quantity.
+export async function ensureStockItem(db: Db, expense: ExpenseDoc): Promise<string | null> {
+  const unit = expense.unit
+  if (!(expense.quantity && expense.quantity > 0) || !isCostUnit(unit)) return null
+  const col = db.collection<IngredientDoc>('ingredients')
+  const ings = await col.find({}).toArray()
+  let ing = matchIngredient(expense.description, ings)
+  const now = nowIST()
+  if (!ing) {
+    // Price kg/L items per kg/L even when bought in g/ml.
+    const baseUnit = unit === 'g' ? 'kg' : unit === 'ml' ? 'L' : unit
+    ing = {
+      _id: uuidv4(),
+      name: expense.description.trim(),
+      unit: baseUnit,
+      cost_per_unit: 0,
+      aliases: [],
+      cost_history: [],
+      created_at: now,
+      updated_at: now,
+    }
+    await col.insertOne(ing)
+  }
+  const q = purchaseQty(expense, ing)
+  if (q === null || q <= 0) return null // unit doesn't convert (e.g. pcs vs kg)
+
+  // Start tracking from the purchase date if it isn't tracked yet.
+  const opening = await movements(db).findOne({ ingredient_id: ing._id, type: 'opening' })
+  if (!opening) {
+    await movements(db).insertOne({
+      _id: uuidv4(),
+      ingredient_id: ing._id,
+      type: 'opening',
+      quantity: 0,
+      date: expense.date,
+      cost_per_unit: 0,
+      note: 'Started from a purchase',
+      created_at: now,
+    })
+  }
+
+  // Latest purchase sets the rate (dated today, like a manual rate change).
+  const rate = round2(expense.amount / q)
+  if (rate > 0 && Math.abs(rate - ing.cost_per_unit) > 0.005) {
+    const today = todayISTDate()
+    const history = (ing.cost_history ?? []).filter((h) => h.from !== today)
+    await col.updateOne(
+      { _id: ing._id },
+      { $set: { cost_per_unit: rate, cost_history: [...history, { from: today, cost_per_unit: rate, source: 'purchase' }], updated_at: now } }
+    )
+    await snapshotRecipes(db, { 'lines.ingredient_id': ing._id })
+  }
+  return ing._id
 }

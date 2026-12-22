@@ -6,7 +6,11 @@ import { isValidDate } from '@/lib/adminValidation'
 import { istDayRange } from '@/lib/datetime'
 import { costOn, planRecipeId } from '@/lib/costing'
 import { round2 } from '@/lib/payments'
-import { MealPlanSettingsDoc, OrderDoc, RecipeDoc } from '@/types/db'
+import { ExpenseDoc, MealPlanSettingsDoc, OrderDoc, RecipeDoc } from '@/types/db'
+
+// Food purchases are covered by food cost (ingredients used), so they are not
+// subtracted again as "other expenses".
+const FOOD_CATEGORIES = new Set(['chicken', 'groceries'])
 
 interface Part {
   meals: number
@@ -16,9 +20,12 @@ interface Part {
 }
 const emptyPart = (): Part => ({ meals: 0, revenue: 0, cost: 0, uncosted: 0 })
 
-// GET /api/admin/costing/daily?from&to — cost and profit per day, per meal.
-// Standard meals are costed with the day's menu recipe, custom meals with the
-// day's custom recipe (or the menu), at the recipe's cost on that date.
+// GET /api/admin/costing/daily?from&to — profit per day.
+//   revenue (orders that day)
+// − food cost (meals × the day's menu / custom recipe food cost on that date)
+// = gross profit
+// − other expenses logged that day (gas, staff, packaging, rent … — not food)
+// = net profit
 export async function GET(req: NextRequest) {
   const admin = await getCurrentAdmin()
   if (!admin) return fail('Unauthorized', 403)
@@ -29,7 +36,7 @@ export async function GET(req: NextRequest) {
   if (!isValidDate(from) || !isValidDate(to) || from > to) return fail('Pick a valid from / to range', 400)
 
   const db = await getDb()
-  const [orders, recipes, plan] = await Promise.all([
+  const [orders, recipes, plan, expenses] = await Promise.all([
     db
       .collection<OrderDoc>('orders')
       .find(
@@ -39,7 +46,15 @@ export async function GET(req: NextRequest) {
       .toArray(),
     db.collection<RecipeDoc>('recipes').find({}).toArray(),
     db.collection<MealPlanSettingsDoc>('settings').findOne({ _id: 'meal_plan' }),
+    db.collection<ExpenseDoc>('expenses').find({ date: { $gte: from, $lte: to } }, { projection: { date: 1, category: 1, amount: 1 } }).toArray(),
   ])
+  const otherByDay = new Map<string, Record<string, number>>()
+  for (const e of expenses) {
+    if (FOOD_CATEGORIES.has(e.category)) continue
+    const m = otherByDay.get(e.date) ?? {}
+    m[e.category] = round2((m[e.category] ?? 0) + e.amount)
+    otherByDay.set(e.date, m)
+  }
   const rMap = new Map(recipes.map((r) => [r._id, r]))
 
   const days = new Map<string, Record<'lunch' | 'dinner', { standard: Part; custom: Part }>>()
@@ -55,7 +70,7 @@ export async function GET(req: NextRequest) {
     part.revenue += o.total_amount
     const r = rMap.get(planRecipeId(plan, meal, variant, date) ?? '')
     const snap = r ? costOn(r, date) : undefined
-    if (snap && snap.total_cost > 0) part.cost += snap.total_cost * q
+    if (snap && snap.food_cost > 0) part.cost += snap.food_cost * q
     else part.uncosted += q
     days.set(date, day)
   }
@@ -66,6 +81,9 @@ export async function GET(req: NextRequest) {
   }
   const fix = (p: Part) => ({ ...p, revenue: round2(p.revenue), cost: round2(p.cost) })
   const totals = { meals: 0, revenue: 0, cost: 0, uncosted: 0 }
+  // Days with only expenses (no orders) still show up.
+  for (const d of otherByDay.keys())
+    if (!days.has(d)) days.set(d, { lunch: { standard: emptyPart(), custom: emptyPart() }, dinner: { standard: emptyPart(), custom: emptyPart() } })
   const rows = [...days.entries()]
     .sort((a, b) => (a[0] < b[0] ? 1 : -1))
     .map(([date, d]) => {
@@ -94,7 +112,19 @@ export async function GET(req: NextRequest) {
         totals.cost += m.cost
         totals.uncosted += m.uncosted
       }
-      return { date, meals, profit: round2(meals.reduce((s, m) => s + m.profit, 0)) }
+      const gross = round2(meals.reduce((s, m) => s + m.profit, 0))
+      const other = otherByDay.get(date) ?? {}
+      const otherTotal = round2(Object.values(other).reduce((s, v) => s + v, 0))
+      return {
+        date,
+        meals,
+        revenue: round2(meals.reduce((s, m) => s + m.revenue, 0)),
+        food_cost: round2(meals.reduce((s, m) => s + m.cost, 0)),
+        profit: gross, // gross profit (after food cost)
+        other_expenses: other,
+        other_total: otherTotal,
+        net_profit: round2(gross - otherTotal),
+      }
     })
 
   const costedRevenue = rows.reduce((s, r) => s + r.meals.reduce((t, m) => t + (m.margin !== null ? m.profit + m.cost : 0), 0), 0)
@@ -107,6 +137,8 @@ export async function GET(req: NextRequest) {
       profit: round2(rows.reduce((s, r) => s + r.profit, 0)),
       margin: costedRevenue > 0 ? round2((rows.reduce((s, r) => s + r.profit, 0) / costedRevenue) * 100) : null,
       uncosted: totals.uncosted,
+      other_expenses: round2(rows.reduce((s, r) => s + r.other_total, 0)),
+      net_profit: round2(rows.reduce((s, r) => s + r.net_profit, 0)),
     },
   })
 }

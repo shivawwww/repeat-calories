@@ -6,7 +6,7 @@ import { success, fail } from '@/lib/apiResponse'
 import { nowIST } from '@/lib/datetime'
 import { parseExpenseInput } from '@/lib/expenseInput'
 import { ExpenseDoc } from '@/types/db'
-import { syncExpenseStock } from '@/lib/inventoryServer'
+import { ensureStockItem, syncExpenseStock } from '@/lib/inventoryServer'
 
 // POST /api/admin/expenses/add
 // { date, category, description (item), amount?, supplier?, quantity?, unit?, rate?,
@@ -32,6 +32,8 @@ export async function POST(req: NextRequest) {
 
   const db = await getDb()
   await db.collection<ExpenseDoc>('expenses').insertOne(expense)
+  // "Add to stock": create / start tracking the item and take its rate from this purchase.
+  if (body.add_to_stock === true) await ensureStockItem(db, expense)
   // A purchase of a tracked ingredient (with quantity) goes into stock.
   const stock = await syncExpenseStock(db, expense, expense._id)
   return success('Expense added', { ...expense, stock }, { status: 201 })
